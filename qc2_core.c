@@ -3,12 +3,30 @@
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
 #include "qc2_internal.h"
+#include <float.h>
+#include <stdint.h>
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+static atomic_flag qc2_init_lock = ATOMIC_FLAG_INIT;
+static void qc2_lock(void) {
+    while (atomic_flag_test_and_set_explicit(&qc2_init_lock, memory_order_acquire)) {}
+}
+static void qc2_unlock(void) {
+    atomic_flag_clear_explicit(&qc2_init_lock, memory_order_release);
+}
+#else
+static void qc2_lock(void) {}
+static void qc2_unlock(void) {}
+#endif
+static int qc2_initialized = 0;
 
 // Type used for random number generation
-typedef unsigned long long qlong;
+typedef uint64_t qlong;
 
 // -- Randomness --
-static _Thread_local qlong qc2_rng_state = 88172645463325252LL; // Default non-zero seed (Thread Local)
+static _Thread_local qlong qc2_rng_state = 88172645463325252ULL; // Default non-zero seed (Thread Local)
+static _Thread_local int qc2_rng_seeded = 0;
 
 // Xorshift64 implementation
 static qlong qc2_xorshift64(void) {
@@ -19,31 +37,33 @@ static qlong qc2_xorshift64(void) {
     return qc2_rng_state = x;
 }
 
-// Generate qfloat in [0, 1)
+// Generate qfloat strictly in [0, 1)
 static qfloat qc2_rand_float(void) {
     qlong r = qc2_xorshift64();
 
     #if defined(QC2_USE_FLOAT)
-    // 23 bits of mantissa, 32 bits is plenty.
-    // Divide by 2^32
-    return (qfloat)(r & 0xFFFFFFFF) / (qfloat)4294967296.0;
+    // 24 bits of mantissa: top 24 bits divided by 2^24 guarantees [0, 1)
+    return (qfloat)(r >> 40) * (1.0f / 16777216.0f);
 
     #elif defined(QC2_USE_DOUBLE)
-    // 52 bits of mantissa.
-    // Standard trick: r >> 11 (keep 53 bits) multiplied by 2^-53
-    // 9007199254740992.0 = 2^53
+    // 53 bits of mantissa: top 53 bits divided by 2^53 guarantees [0, 1)
     return (qfloat)(r >> 11) * (1.0 / 9007199254740992.0);
 
     #elif defined(QC2_USE_LONG_DOUBLE)
-    // Use full 64 bits.
-    // 1.8446744073709551616e19L = 2^64
-    return (qfloat)r / 18446744073709551616.0L;
+        #if defined(LDBL_MANT_DIG) && LDBL_MANT_DIG >= 64
+        // Extended precision (80-bit/128-bit): full 64 bits divided by 2^64
+        return (qfloat)r / 18446744073709551616.0L;
+        #else
+        // Fallback when long double is 64-bit IEEE-754 double
+        return (qfloat)(r >> 11) * (1.0L / 9007199254740992.0L);
+        #endif
     #endif
 }
 
 void qc2_seed(unsigned int seed) {
-    if (seed == 0) seed = 123456789; // Xorshift cannot handle 0
+    if (seed == 0) seed = 123456789u; // Xorshift cannot handle 0
     qc2_rng_state = (qlong)seed;
+    qc2_rng_seeded = 1;
     // Warm up
     qc2_xorshift64();
 }
@@ -94,7 +114,7 @@ static qfloat *sin_table = NULL;
  *
  * Allocated on heap to avoid large BSS capability.
  *
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int init_trig_tables(void) {
     if (sin_table) return 1;
@@ -128,10 +148,11 @@ void cleanup_trig_tables(void) {
  * @return Sine value from table.
  */
 qfloat fast_sin(qfloat theta) {
+    if (!sin_table || !isfinite(theta)) return Q_SIN(theta);
     theta = Q_FMOD(theta, Q_PI_DOUBLE);
-    if (theta < 0) theta += Q_PI_DOUBLE;
+    if (theta < Q_0_0) theta += Q_PI_DOUBLE;
     int index = (int)(theta * (qfloat)Q_TRIG_TABLE_SIZE / Q_PI_DOUBLE);
-    if (index >= Q_TRIG_TABLE_SIZE) index = 0;
+    if (index < 0 || index >= Q_TRIG_TABLE_SIZE) index = 0;
     return sin_table[index];
 }
 
@@ -144,9 +165,11 @@ qfloat fast_sin(qfloat theta) {
  * @return Cosine value.
  */
 qfloat fast_cos(qfloat theta) {
+    if (!sin_table || !isfinite(theta)) return Q_COS(theta);
     theta = Q_FMOD(theta, Q_PI_DOUBLE);
-    if (theta < 0) theta += Q_PI_DOUBLE;
+    if (theta < Q_0_0) theta += Q_PI_DOUBLE;
     int index = (int)(theta * (qfloat)Q_TRIG_TABLE_SIZE / Q_PI_DOUBLE);
+    if (index < 0 || index >= Q_TRIG_TABLE_SIZE) index = 0;
     // cos(x) = sin(x + pi/2)
     index += Q_TRIG_TABLE_SIZE / 4;
     // Wrap around
@@ -157,19 +180,40 @@ qfloat fast_cos(qfloat theta) {
 
 // -- Init/Destroy --
 int qc2_init(void) {
-    qc2_seed((unsigned)time(NULL));
+    if (!qc2_rng_seeded) {
+        qc2_seed((unsigned)time(NULL) ^ (unsigned)(uintptr_t)&qc2_rng_state);
+    }
 
-    return  1
+    qc2_lock();
+    if (qc2_initialized) {
+        qc2_unlock();
+        return 1;
+    }
+
     #if defined(QC2_USE_TRIG_TABLES)
-            && init_trig_tables()
+    if (!init_trig_tables()) {
+        qc2_unlock();
+        return 0;
+    }
     #endif
+
     #if defined(QC2_USE_OPENCL)
-            && init_opencl()
+    if (!init_opencl()) {
+        #if defined(QC2_USE_TRIG_TABLES)
+        cleanup_trig_tables();
+        #endif
+        qc2_unlock();
+        return 0;
+    }
     #endif
-    ;
+
+    qc2_initialized = 1;
+    qc2_unlock();
+    return 1;
 }
 
 void qc2_destroy(void) {
+    qc2_lock();
     #if defined(QC2_USE_TRIG_TABLES)
     cleanup_trig_tables();
     #endif
@@ -177,17 +221,22 @@ void qc2_destroy(void) {
     #if defined(QC2_USE_OPENCL)
     cleanup_opencl();
     #endif
+    qc2_initialized = 0;
+    qc2_unlock();
 }
 
 // -- Register Management --
 QuantumRegister* create_register(int n_qubits) {
-    if (n_qubits < 1) return NULL;
+    if (n_qubits < 1 || n_qubits >= (int)(sizeof(size_t) * 8)) return NULL;
+
+    size_t dim = (size_t)1 << n_qubits;
+    if (dim > SIZE_MAX / sizeof(cfloat)) return NULL;
 
     QuantumRegister *reg = qc2_malloc(sizeof(QuantumRegister));
     if (!reg) return NULL;
 
     reg->n_qubits = n_qubits;
-    reg->dim = 1ULL << n_qubits;
+    reg->dim = dim;
 
     reg->amplitudes = qc2_malloc(reg->dim * sizeof(cfloat));
     if (!reg->amplitudes) {
@@ -240,6 +289,7 @@ void qc2_reset(QuantumRegister *reg) {
 }
 
 void print_state(QuantumRegister *reg) {
+    if (!reg) return;
     #if defined(QC2_USE_OPENCL)
     sync_to_host(reg);
     #endif
@@ -256,44 +306,103 @@ void print_state(QuantumRegister *reg) {
 
 // -- Measurement --
 
-qfloat get_prob_one(const QuantumRegister *reg, int target_qubit) {
+static qfloat get_prob_bit(const QuantumRegister *reg, int target_qubit, int bit_val) {
+    if (!reg || target_qubit < 0 || target_qubit >= reg->n_qubits) return Q_0_0;
     #if defined(QC2_USE_OPENCL)
     sync_to_host((QuantumRegister*)reg);
     #endif
-    if (target_qubit >= reg->n_qubits) return Q_0_0;
 
     qfloat prob = Q_0_0;
     size_t bit = 1ULL << target_qubit;
 
     #if defined(QC2_USE_OPENMP)
-    #pragma omp parallel for reduction(+:prob)
-    #endif
+    #pragma omp parallel
+    {
+        qfloat local_prob = Q_0_0;
+        #pragma omp for nowait
+        for (size_t i = 0; i < reg->dim; i++) {
+            int is_one = (i & bit) != 0;
+            if (is_one == bit_val) {
+                qfloat mag = Q_CABS(reg->amplitudes[i]);
+                local_prob += mag * mag;
+            }
+        }
+        #pragma omp critical
+        prob += local_prob;
+    }
+    #else
     for (size_t i = 0; i < reg->dim; i++) {
-        if ((i & bit) != 0) {
-            prob += Q_CABS(reg->amplitudes[i]) * Q_CABS(reg->amplitudes[i]);
+        int is_one = (i & bit) != 0;
+        if (is_one == bit_val) {
+            qfloat mag = Q_CABS(reg->amplitudes[i]);
+            prob += mag * mag;
         }
     }
+    #endif
     return prob;
 }
 
+qfloat get_prob_one(const QuantumRegister *reg, int target_qubit) {
+    return get_prob_bit(reg, target_qubit, 1);
+}
+
 qfloat get_prob_zero(const QuantumRegister *reg, int target_qubit) {
-    return Q_1_0 - get_prob_one(reg, target_qubit);
+    return get_prob_bit(reg, target_qubit, 0);
 }
 
 int measure(QuantumRegister *reg, int target_qubit) {
+    if (!reg || target_qubit < 0 || target_qubit >= reg->n_qubits) return -1;
     #if defined(QC2_USE_OPENCL)
     sync_to_host(reg);
     #endif
-    qfloat p1 = get_prob_one(reg, target_qubit);
-
-    // Use internal RNG instead of rand()
-    qfloat r = qc2_rand_float();
-    int result = (r < p1) ? 1 : 0;
 
     size_t bit = 1ULL << target_qubit;
-    qfloat norm_factor = Q_0_0;
-    if (result == 1) norm_factor = Q_1_0 / Q_SQRT(p1);
-    else             norm_factor = Q_1_0 / Q_SQRT(Q_1_0 - p1);
+    qfloat p0 = Q_0_0;
+    qfloat p1 = Q_0_0;
+
+    #if defined(QC2_USE_OPENMP)
+    #pragma omp parallel
+    {
+        qfloat local_p0 = Q_0_0;
+        qfloat local_p1 = Q_0_0;
+        #pragma omp for nowait
+        for (size_t i = 0; i < reg->dim; i++) {
+            qfloat mag = Q_CABS(reg->amplitudes[i]);
+            qfloat p = mag * mag;
+            if ((i & bit) != 0) local_p1 += p;
+            else                local_p0 += p;
+        }
+        #pragma omp critical
+        {
+            p0 += local_p0;
+            p1 += local_p1;
+        }
+    }
+    #else
+    for (size_t i = 0; i < reg->dim; i++) {
+        qfloat mag = Q_CABS(reg->amplitudes[i]);
+        qfloat p = mag * mag;
+        if ((i & bit) != 0) p1 += p;
+        else                p0 += p;
+    }
+    #endif
+
+    qfloat total = p0 + p1;
+    if (total <= Q_EPSILON) return -1;
+
+    int result;
+    if (p1 <= Q_0_0) {
+        result = 0;
+    } else if (p0 <= Q_0_0) {
+        result = 1;
+    } else {
+        qfloat prob1 = p1 / total;
+        qfloat r = qc2_rand_float();
+        result = (r < prob1) ? 1 : 0;
+    }
+
+    qfloat denom = (result == 1) ? p1 : p0;
+    qfloat norm_factor = (denom > Q_0_0) ? (Q_1_0 / Q_SQRT(denom)) : Q_0_0;
 
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
@@ -318,14 +427,16 @@ int measure(QuantumRegister *reg, int target_qubit) {
 int* q_measure_multiple(QuantumRegister *reg, const int *qubits, int num_qubits) {
     if (!reg || !qubits || num_qubits < 1) return NULL;
 
+    for (int i = 0; i < num_qubits; i++) {
+        if (qubits[i] < 0 || qubits[i] >= reg->n_qubits) {
+            return NULL;
+        }
+    }
+
     int *results = (int*)malloc((size_t)num_qubits * sizeof(int));
     if (!results) return NULL;
 
     for (int i = 0; i < num_qubits; i++) {
-        if (qubits[i] < 0 || qubits[i] >= reg->n_qubits) {
-            free(results);
-            return NULL;
-        }
         results[i] = measure(reg, qubits[i]);
     }
 
@@ -350,23 +461,13 @@ qfloat* q_measure_partial(const QuantumRegister *reg, const int *qubits, int num
 }
 
 int q_measure_basis(QuantumRegister *reg, int qubit, int basis) {
-    if (!reg) return 0;
-    if (qubit < 0 || qubit >= reg->n_qubits) return 0;
-
-    #if defined(QC2_USE_OPENCL)
-    sync_to_host(reg);
-    #endif
-
-    if (basis == 2) {
-        return measure(reg, qubit);
-    }
+    if (!reg || qubit < 0 || qubit >= reg->n_qubits || basis < 0 || basis > 2) return -1;
 
     if (basis == 0) {
         q_hadamard(reg, qubit);
     } else if (basis == 1) {
         q_p_dagger(reg, qubit);
         q_hadamard(reg, qubit);
-        q_p(reg, qubit);
     }
 
     return measure(reg, qubit);
@@ -375,13 +476,32 @@ int q_measure_basis(QuantumRegister *reg, int qubit, int basis) {
 int q_normalize(QuantumRegister *reg) {
     if (!reg) return 0;
 
-    qfloat total_prob = Q_0_0;
-    for (size_t i = 0; i < reg->dim; i++) {
-        total_prob += Q_CABS(reg->amplitudes[i]) * Q_CABS(reg->amplitudes[i]);
-    }
+    #if defined(QC2_USE_OPENCL)
+    sync_to_host(reg);
+    #endif
 
-    if (total_prob < Q_TEST_TOLERANCE) return 0;
-    if (Q_ABS(total_prob - Q_1_0) < Q_TEST_TOLERANCE) return 1;
+    qfloat total_prob = Q_0_0;
+    #if defined(QC2_USE_OPENMP)
+    #pragma omp parallel
+    {
+        qfloat local_prob = Q_0_0;
+        #pragma omp for nowait
+        for (size_t i = 0; i < reg->dim; i++) {
+            qfloat mag = Q_CABS(reg->amplitudes[i]);
+            local_prob += mag * mag;
+        }
+        #pragma omp critical
+        total_prob += local_prob;
+    }
+    #else
+    for (size_t i = 0; i < reg->dim; i++) {
+        qfloat mag = Q_CABS(reg->amplitudes[i]);
+        total_prob += mag * mag;
+    }
+    #endif
+
+    if (total_prob <= Q_EPSILON) return 0;
+    if (Q_ABS(total_prob - Q_1_0) <= Q_EPSILON) return 1;
 
     qfloat inv_sqrt = Q_1_0 / Q_SQRT(total_prob);
 
@@ -403,14 +523,45 @@ qfloat q_fidelity(const QuantumRegister *reg1, const QuantumRegister *reg2) {
     if (!reg1 || !reg2) return Q_0_0;
     if (reg1->dim != reg2->dim) return Q_0_0;
 
-    qfloat overlap = Q_0_0;
-    for (size_t i = 0; i < reg1->dim; i++) {
-        cfloat amp1 = reg1->amplitudes[i];
-        cfloat amp2 = reg2->amplitudes[i];
-        overlap += Q_CABS(amp1) * Q_CABS(amp2);
-    }
+    #if defined(QC2_USE_OPENCL)
+    sync_to_host((QuantumRegister*)reg1);
+    sync_to_host((QuantumRegister*)reg2);
+    #endif
 
-    return overlap * overlap;
+    qfloat dot_re = Q_0_0;
+    qfloat dot_im = Q_0_0;
+    #if defined(QC2_USE_OPENMP)
+    #pragma omp parallel
+    {
+        qfloat local_re = Q_0_0;
+        qfloat local_im = Q_0_0;
+        #pragma omp for nowait
+        for (size_t i = 0; i < reg1->dim; i++) {
+            qfloat r1 = Q_CREAL(reg1->amplitudes[i]);
+            qfloat i1 = Q_CIMAG(reg1->amplitudes[i]);
+            qfloat r2 = Q_CREAL(reg2->amplitudes[i]);
+            qfloat i2 = Q_CIMAG(reg2->amplitudes[i]);
+            local_re += r1 * r2 + i1 * i2;
+            local_im += r1 * i2 - i1 * r2;
+        }
+        #pragma omp critical
+        {
+            dot_re += local_re;
+            dot_im += local_im;
+        }
+    }
+    #else
+    for (size_t i = 0; i < reg1->dim; i++) {
+        qfloat r1 = Q_CREAL(reg1->amplitudes[i]);
+        qfloat i1 = Q_CIMAG(reg1->amplitudes[i]);
+        qfloat r2 = Q_CREAL(reg2->amplitudes[i]);
+        qfloat i2 = Q_CIMAG(reg2->amplitudes[i]);
+        dot_re += r1 * r2 + i1 * i2;
+        dot_im += r1 * i2 - i1 * r2;
+    }
+    #endif
+
+    return dot_re * dot_re + dot_im * dot_im;
 }
 
 qfloat* q_partial_trace(const QuantumRegister *reg, const int *qubits_to_trace, 
@@ -418,8 +569,29 @@ qfloat* q_partial_trace(const QuantumRegister *reg, const int *qubits_to_trace,
     if (!reg || !qubits_to_trace || !remaining_qubits || num_qubits < 1 || num_remaining < 1) {
         return NULL;
     }
+    if (num_remaining >= (int)(sizeof(size_t) * 8)) return NULL;
+    if (num_qubits > reg->n_qubits || num_remaining != reg->n_qubits - num_qubits) return NULL;
+    if (reg->n_qubits > (int)(sizeof(uint64_t) * 8)) return NULL;
 
-    size_t reduced_dim = 1ULL << num_remaining;
+    uint64_t seen_mask = 0;
+    for (int i = 0; i < num_qubits; i++) {
+        if (qubits_to_trace[i] < 0 || qubits_to_trace[i] >= reg->n_qubits) return NULL;
+        uint64_t b = (uint64_t)1 << qubits_to_trace[i];
+        if ((seen_mask & b) != 0) return NULL;
+        seen_mask |= b;
+    }
+    for (int i = 0; i < num_remaining; i++) {
+        if (remaining_qubits[i] < 0 || remaining_qubits[i] >= reg->n_qubits) return NULL;
+        uint64_t b = (uint64_t)1 << remaining_qubits[i];
+        if ((seen_mask & b) != 0) return NULL;
+        seen_mask |= b;
+    }
+
+    #if defined(QC2_USE_OPENCL)
+    sync_to_host((QuantumRegister*)reg);
+    #endif
+
+    size_t reduced_dim = (size_t)1 << num_remaining;
     qfloat *probs = (qfloat*)calloc(reduced_dim, sizeof(qfloat));
     if (!probs) return NULL;
 
@@ -444,10 +616,18 @@ qfloat* q_partial_trace(const QuantumRegister *reg, const int *qubits_to_trace,
 QuantumRegister* q_copy(const QuantumRegister *reg) {
     if (!reg) return NULL;
 
+    #if defined(QC2_USE_OPENCL)
+    sync_to_host((QuantumRegister*)reg);
+    #endif
+
     QuantumRegister *new_reg = create_register(reg->n_qubits);
     if (!new_reg) return NULL;
 
     memcpy(new_reg->amplitudes, reg->amplitudes, reg->dim * sizeof(cfloat));
+
+    #if defined(QC2_USE_OPENCL)
+    sync_to_device(new_reg);
+    #endif
 
     return new_reg;
 }

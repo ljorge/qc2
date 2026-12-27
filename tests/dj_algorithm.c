@@ -1,15 +1,71 @@
 #include "../qc2.h"
 
-// Default to 10 qubits (N data + 1 ancilla)
-// If N=10, we have 9 data qubits.
 #define DEFAULT_QUBITS 10
 
-// Oracle Type
+static double get_time_sec(void) {
+#if defined(QC2_USE_OPENMP)
+    return omp_get_wtime();
+#elif defined(TIME_UTC)
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
+
 typedef enum {
     ORACLE_CONSTANT_ZERO = 0,
     ORACLE_CONSTANT_ONE = 1,
     ORACLE_BALANCED = 2
 } OracleType;
+
+static int run_dj_case(QuantumRegister *reg, int n_data, OracleType type) {
+    const char *label = (type == ORACLE_CONSTANT_ZERO) ? "CONSTANT_ZERO"
+                      : (type == ORACLE_CONSTANT_ONE)  ? "CONSTANT_ONE "
+                                                       : "BALANCED     ";
+    qc2_reset(reg);
+
+    // 1. Initialization
+    q_pauli_x(reg, n_data);
+    q_hadamard(reg, n_data);
+    for (int i = 0; i < n_data; i++) {
+        q_hadamard(reg, i);
+    }
+
+    // 2. Oracle
+    if (type == ORACLE_CONSTANT_ONE) {
+        q_pauli_x(reg, n_data);
+    } else if (type == ORACLE_BALANCED) {
+        q_cnot(reg, 0, n_data);
+    }
+
+    // 3. Final H on data qubits
+    for (int i = 0; i < n_data; i++) {
+        q_hadamard(reg, i);
+    }
+
+    // 4. Measure data qubits
+    int all_zeros = 1;
+    int first_bit = 0;
+    printf("[%s] Measured: ", label);
+    for (int i = 0; i < n_data; i++) {
+        int m = measure(reg, i);
+        if (i == 0) first_bit = m;
+        printf("%d", m);
+        if (m != 0) all_zeros = 0;
+    }
+
+    int ok = 0;
+    if (type == ORACLE_BALANCED) {
+        ok = (!all_zeros && first_bit == 1);
+    } else {
+        ok = all_zeros;
+    }
+
+    printf(" | Prediction: %s -> %s\n", all_zeros ? "CONSTANT" : "BALANCED", ok ? "PASS" : "FAIL");
+    return ok;
+}
 
 int main(int argc, const char *argv[]) {
     if (!qc2_init()) {
@@ -23,23 +79,10 @@ int main(int argc, const char *argv[]) {
         if (n_total < 2) n_total = 2;
     }
 
-    int n_data = n_total - 1; // Last qubit is ancilla
-
-    // Choose oracle type randomly
-    srand((unsigned int)time(NULL));
-    int rt = rand() % 2; // 0 or 1
-    OracleType type = (rt == 0) ? ORACLE_CONSTANT_ZERO : ORACLE_BALANCED;
-    // Let's sometimes make it Constant One too?
-    // Deutsch-Jozsa distinguishes Constant vs Balanced.
-    // Which constant it is (0 or 1) shouldn't matter for the final measurement being |0>.
-
-    // For rigorous testing, let's force alternating runs if we could, but here random is fine.
-    // Let's actually make BALANCED more likely since it's more interesting? No, 50/50.
-
+    int n_data = n_total - 1;
     printf("Deutsch-Jozsa Algorithm for %d qubits (%d data + 1 ancilla)\n", n_total, n_data);
-    printf("Oracle Type: %s\n", (type == ORACLE_BALANCED) ? "BALANCED" : "CONSTANT");
 
-    clock_t start_time = clock();
+    double start_time = get_time_sec();
     QuantumRegister *reg = create_register(n_total);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register.\n");
@@ -47,69 +90,15 @@ int main(int argc, const char *argv[]) {
         return 1;
     }
 
-    // 1. Initialization
-    // Data qubits |0>, Ancilla |1> -> H -> |->
-    printf("1. Initialization (Ancilla to |->)...\n");
-    q_pauli_x(reg, n_data);
-    q_hadamard(reg, n_data);
+    int all_ok = 1;
+    if (!run_dj_case(reg, n_data, ORACLE_CONSTANT_ZERO)) all_ok = 0;
+    if (!run_dj_case(reg, n_data, ORACLE_CONSTANT_ONE)) all_ok = 0;
+    if (!run_dj_case(reg, n_data, ORACLE_BALANCED)) all_ok = 0;
 
-    // H on data qubits
-    printf("2. H on all data qubits...\n");
-    for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
-    }
+    double end_time = get_time_sec();
+    printf("Total computation took: %.4f seconds\n", end_time - start_time);
 
-    // 2. Oracle
-    printf("3. Oracle Application...\n");
-    if (type == ORACLE_CONSTANT_ZERO) {
-        // f(x) = 0. Do nothing?
-        // Identity.
-    } else if (type == ORACLE_CONSTANT_ONE) {
-        // f(x) = 1.
-        // Target qubit (ancilla) flips: y XOR 1.
-        q_pauli_x(reg, n_data);
-    } else if (type == ORACLE_BALANCED) {
-        // Balanced: f(x) is 0 for half inputs, 1 for half.
-        // Simplest balanced function: f(x) = x_0 (LSB).
-        // CNOT(0, ancilla).
-        // Or f(x) = x_0 XOR x_1 ...
-        // Let's do CNOT(0, ancilla) -> Balanced.
-        q_cnot(reg, 0, n_data);
-    }
-
-    // 3. Final H on data qubits
-    printf("4. Final H on data qubits...\n");
-    for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
-    }
-
-    clock_t end_comp = clock();
-    double comp_time = (double)(end_comp - start_time) / CLOCKS_PER_SEC;
-    printf("Computation took: %.4f seconds\n", comp_time);
-
-    // 4. Measure data qubits
-    printf("5. Measurement...\n");
-    int all_zeros = 1;
-    printf("Measured String: ");
-    for (int i = 0; i < n_data; i++) {
-        int m = measure(reg, i);
-        printf("%d", m);
-        if (m != 0) all_zeros = 0;
-    }
-    printf("\n");
-
-    // Interpretation
-    // If Constant -> All zeros
-    // If Balanced -> At least one non-zero
-    int is_constant_prediction = all_zeros;
-
-    printf("Prediction: %s\n", is_constant_prediction ? "CONSTANT" : "BALANCED");
-
-    int success = 0;
-    if (type == ORACLE_BALANCED && !is_constant_prediction) success = 1;
-    if ((type == ORACLE_CONSTANT_ZERO || type == ORACLE_CONSTANT_ONE) && is_constant_prediction) success = 1;
-
-    if (success) {
+    if (all_ok) {
         printf("\nSUCCESS: Correctly identified the function type.\n");
     } else {
         printf("\nFAILURE: Wrong identification!\n");
@@ -117,5 +106,5 @@ int main(int argc, const char *argv[]) {
 
     destroy_register(reg);
     qc2_destroy();
-    return success ? 0 : 1;
+    return all_ok ? 0 : 1;
 }

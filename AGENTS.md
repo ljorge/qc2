@@ -20,11 +20,11 @@ The project started as a basic quantum simulation tool and has evolved into a hi
 
 **Important Lifecycle:**
 
-1. **Initialize**: `qc_init()` must be called once (thread-safe). Returns `1` on success, `0` on failure (e.g., memory allocation).
+1. **Initialize**: `qc2_init()` must be called once (thread-safe). Returns `1` on success, `0` on failure (e.g., memory allocation).
 
 2. **Usage**: create/manipulate registers.
 
-3. **Cleanup**: `qc_destroy()` frees dynamic tables.
+3. **Cleanup**: `qc2_destroy()` frees dynamic tables.
 
 ### Quantum Register
 
@@ -37,9 +37,9 @@ The core structure is `QuantumRegister`, representing a system of $N$ qubits.
 
 The library supports seamless switching between precisions via compile-time constants:
 
-- **`QC_USE_FLOAT`**: Standard `float` (fastest, lower precision).
-- **`QC_USE_DOUBLE`**: Standard `double` (balanced).
-- **`QC_USE_LONG_DOUBLE`**: Extended precision `long double` (highest accuracy).
+- **`QC2_USE_FLOAT`**: Standard `float` (fastest, lower precision).
+- **`QC2_USE_DOUBLE`**: Standard `double` (balanced).
+- **`QC2_USE_LONG_DOUBLE`**: Extended precision `long double` (highest accuracy).
 
 Defined via `qfloat`, `cfloat` types and `Q_*` macros (`Q_SIN`, `Q_PI`, `Q_1_0`, etc.).
 
@@ -102,13 +102,13 @@ You can pass these variables to `make` to configure the build (e.g., `make test 
 | :--- | :--- | :--- |
 | `COMPILER` | `gcc` | C Compiler to use (`gcc` or `clang`). |
 | `PRECISION` | `DOUBLE` | Floating point precision: `FLOAT`, `DOUBLE`, `LONG_DOUBLE`. |
-| `OPENMP` | `0` | Enable OpenMP parallelization (`1` or `0`). |
-| `OPENCL` | `1` | Enable OpenCL acceleration (`1` or `0`). |
-| `OPENCL_VERSION` | `120` | OpenCL target version (e.g. `120` for 1.2). |
+| `OPENMP` | `1` | Enable OpenMP parallelization (`1` or `0`). |
+| `OPENCL` | `0` | Enable OpenCL acceleration (`1` or `0`). |
+| `OPENCL_VERSION` | `200` | OpenCL target version (e.g. `120` for 1.2, `200` for 2.0). |
 | `ALIGNED_MEMORY` | `1` | Enable aligned memory allocation (`1` or `0`). |
-| `USE_TRIG_TABLES` | `0` | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
+| `USE_TRIG_TABLES` | `1` | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
 | `DEBUG` | `0` | Enable debug symbols and disable optimizations (`1` or `0`). |
-| `U3_TEST_STEP_DEG` | `15` | Step size (degrees) for U3 sweep test. |
+| `U3_TEST_STEP_DEG` | `10` | Step size (degrees) for U3 sweep test. |
 
 > [!NOTE]
 > **OpenCL Restrictions:**

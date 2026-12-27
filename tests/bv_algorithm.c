@@ -1,9 +1,54 @@
 #include "../qc2.h"
 
-// Default to 10 qubits (9 data + 1 ancilla usually, or N data for BV where ancilla is optional depending on implementation?
-// Standard BV uses N query qubits + 1 ancilla. Total N+1.
-// Let's implement the standard N+1 version.
 #define DEFAULT_QUBITS 10
+
+static double get_time_sec(void) {
+#if defined(QC2_USE_OPENMP)
+    return omp_get_wtime();
+#elif defined(TIME_UTC)
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
+
+static int run_bv_case(QuantumRegister *reg, int n_data, const int *secret, const char *label) {
+    qc2_reset(reg);
+
+    // 1. Initialize ancilla to |-> and data qubits to |+>
+    q_pauli_x(reg, n_data);
+    q_hadamard(reg, n_data);
+    for (int i = 0; i < n_data; i++) {
+        q_hadamard(reg, i);
+    }
+
+    // 2. Oracle
+    for (int i = 0; i < n_data; i++) {
+        if (secret[i] == 1) {
+            q_cnot(reg, i, n_data);
+        }
+    }
+
+    // 3. Interference
+    for (int i = 0; i < n_data; i++) {
+        q_hadamard(reg, i);
+    }
+
+    // 4. Measure data qubits
+    int ok = 1;
+    printf("[%s] Secret: ", label);
+    for (int i = 0; i < n_data; i++) printf("%d", secret[i]);
+    printf(" | Measured: ");
+    for (int i = 0; i < n_data; i++) {
+        int m = measure(reg, i);
+        printf("%d", m);
+        if (m != secret[i]) ok = 0;
+    }
+    printf(" -> %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
 
 int main(int argc, const char *argv[]) {
     if (!qc2_init()) {
@@ -17,27 +62,17 @@ int main(int argc, const char *argv[]) {
         if (n_total < 2) n_total = 2;
     }
 
-    int n_data = n_total - 1; // Last qubit is ancilla
-
-    // Generate a secret string 's'
-    // For simplicity, let's make it alternating 1s and 0s: 101010... or random?
-    // Let's make it random based on time.
-    srand((unsigned int)time(NULL));
-
-    // We'll store s as a integer mask if n_data <= 64, or char array.
-    // Since we support up to 30, a 32-bit int is fine, but wait 30 is total.
-    // If user asks for 30, n_data=29.
-    // Let's allocate an array of ints (0 or 1) for the secret.
+    int n_data = n_total - 1;
     int *secret_s = malloc((size_t)n_data * sizeof(int));
-    printf("Bernstein-Vazirani Algorithm for %d qubits (%d data + 1 ancilla)\n", n_total, n_data);
-    printf("Hidden Secret String s: ");
-    for (int i = 0; i < n_data; i++) {
-        secret_s[i] = rand() % 2;
-        printf("%d", secret_s[i]);
+    if (!secret_s) {
+        fprintf(stderr, "Failed to allocate secret array.\n");
+        qc2_destroy();
+        return 1;
     }
-    printf("\n");
 
-    clock_t start_time = clock();
+    printf("Bernstein-Vazirani Algorithm for %d qubits (%d data + 1 ancilla)\n", n_total, n_data);
+
+    double start_time = get_time_sec();
     QuantumRegister *reg = create_register(n_total);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register.\n");
@@ -46,53 +81,25 @@ int main(int argc, const char *argv[]) {
         return 1;
     }
 
-    // 1. Initialize data qubits to |0>, ancilla to |->
-    // Ancilla is at index n_data (last one).
-    // |-> = H|1> = H(X|0>)
-    printf("1. Initialization (Ancilla to |->)...\n");
-    q_pauli_x(reg, n_data); // Ancilla -> |1>
-    q_hadamard(reg, n_data); // Ancilla -> |->
+    int all_ok = 1;
 
-    // Hadamard on all data qubits
-    printf("2. H on all data qubits...\n");
-    for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
-    }
+    // Case 1: All zeros
+    for (int i = 0; i < n_data; i++) secret_s[i] = 0;
+    if (!run_bv_case(reg, n_data, secret_s, "all-zeros")) all_ok = 0;
 
-    // 2. Oracle
-    // For each bit i in s, if s[i] == 1, apply CNOT(control=i, target=ancilla)
-    printf("3. Oracle (Querying secret)...\n");
-    for (int i = 0; i < n_data; i++) {
-        if (secret_s[i] == 1) {
-            q_cnot(reg, i, n_data);
-        }
-    }
+    // Case 2: All ones
+    for (int i = 0; i < n_data; i++) secret_s[i] = 1;
+    if (!run_bv_case(reg, n_data, secret_s, "all-ones ")) all_ok = 0;
 
-    // 3. Interference (H on all data qubits)
-    printf("4. Final H on data qubits...\n");
-    for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
-    }
+    // Case 3: Random secret
+    srand((unsigned int)time(NULL));
+    for (int i = 0; i < n_data; i++) secret_s[i] = rand() % 2;
+    if (!run_bv_case(reg, n_data, secret_s, "random   ")) all_ok = 0;
 
-    clock_t end_comp = clock();
-    double comp_time = (double)(end_comp - start_time) / CLOCKS_PER_SEC;
-    printf("Computation took: %.4f seconds\n", comp_time);
+    double end_time = get_time_sec();
+    printf("Total computation took: %.4f seconds\n", end_time - start_time);
 
-    // 4. Measure data qubits
-    printf("5. Measurement...\n");
-    int success = 1;
-    printf("Measured String:      ");
-    for (int i = 0; i < n_data; i++) {
-        int m = measure(reg, i); // Note: measure(0) corresponds to LSB or first qubit?
-        // In our print above we printed index 0 first. We should match order.
-        printf("%d", m);
-        if (m != secret_s[i]) {
-            success = 0;
-        }
-    }
-    printf("\n");
-
-    if (success) {
+    if (all_ok) {
         printf("\nSUCCESS: The hidden string was found correctly!\n");
     } else {
         printf("\nFAILURE: Measured string does not match secret!\n");
@@ -101,5 +108,5 @@ int main(int argc, const char *argv[]) {
     destroy_register(reg);
     free(secret_s);
     qc2_destroy();
-    return success ? 0 : 1;
+    return all_ok ? 0 : 1;
 }

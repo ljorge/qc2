@@ -49,8 +49,21 @@ def extract_dataset():
         print("Extracting dataset...")
         os.makedirs(TEMP_DIR, exist_ok=True)
         try:
+            base_real = os.path.realpath(TEMP_DIR)
             with tarfile.open("curated.tar.gz", "r:gz") as tar:
-                tar.extractall(path=TEMP_DIR)
+                members = tar.getmembers()
+                for member in members:
+                    if member.issym() or member.islnk() or member.isdev():
+                        raise ValueError(f"Unsafe tar entry type: {member.name}")
+                    if os.path.isabs(member.name) or ".." in member.name.split("/"):
+                        raise ValueError(f"Unsafe tar path: {member.name}")
+                    target_real = os.path.realpath(os.path.join(TEMP_DIR, member.name))
+                    if os.path.commonpath([base_real, target_real]) != base_real:
+                        raise ValueError(f"Tar entry escapes destination: {member.name}")
+                if hasattr(tarfile, "data_filter"):
+                    tar.extractall(path=TEMP_DIR, members=members, filter="data")
+                else:
+                    tar.extractall(path=TEMP_DIR, members=members)
             print("Extraction complete.")
         except Exception as e:
             print(f"Error extracting: {e}")

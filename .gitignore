@@ -31,6 +31,7 @@ coverage_report/
 
 # OpenCL Cache
 qc_kernel_cache.bin
+qc2_kernel_cache*.bin
 
 # QML Datasets
 centroids.bin

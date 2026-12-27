@@ -5,10 +5,6 @@
 #if !defined(_QC2_H_)
 #define _QC2_H_
 
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Wgnu-imaginary-constant"
-#endif
-
 #include <assert.h>
 #include <complex.h>
 #include <math.h>
@@ -70,6 +66,7 @@
     #define Q_4_0 4.0f
     #define Q_180_0 180.0f
     #define Q_TEST_TOLERANCE 0.01f
+    #define Q_EPSILON 1e-6f
     #define Q_PRINT_THRESHOLD 0.0001f
 
     #define Q_SIN sinf
@@ -99,6 +96,7 @@
     #define Q_4_0 4.0
     #define Q_180_0 180.0
     #define Q_TEST_TOLERANCE 0.01
+    #define Q_EPSILON 1e-12
     #define Q_PRINT_THRESHOLD 0.0001
 
     #define Q_SIN sin
@@ -128,6 +126,7 @@
     #define Q_4_0 4.0L
     #define Q_180_0 180.0L
     #define Q_TEST_TOLERANCE 0.01L
+    #define Q_EPSILON 1e-15L
     #define Q_PRINT_THRESHOLD 0.0001L
 
     #define Q_SIN sinl
@@ -160,7 +159,11 @@
 /**
  * @brief Represents the state of a quantum system with N qubits.
  *
- * The state is stored as a vector of 2^N complex amplitudes.
+ * The state is stored as a vector of 2^N complex amplitudes using little-endian
+ * bit indexing (qubit @c k corresponds to bit mask @c 1<<k ).
+ * Multi-qubit gate matrices in this documentation use standard textbook order
+ * @c |arg1,arg2> (and @c |c1,c2,target> for 3-qubit gates), where the first
+ * argument is the most significant bit of the matrix basis index.
  * When OpenCL is enabled, it also manages the device memory and synchronization state.
  */
 typedef struct {
@@ -181,7 +184,7 @@ typedef struct {
 void qc2_seed(unsigned int seed);
 
 /**
- * @brief Initializes the QC library.
+ * @brief Initializes the QC2 library.
  *
  * Ideally called once at the start of the program.
  * Initializes internal tables (trig tables) and OpenCL context if enabled.
@@ -191,7 +194,7 @@ void qc2_seed(unsigned int seed);
 int qc2_init(void);
 
 /**
- * @brief Cleans up resources used by the QC library.
+ * @brief Cleans up resources used by the QC2 library.
  *
  * Frees internal tables and OpenCL context.
  */
@@ -243,7 +246,7 @@ void print_state(QuantumRegister *reg);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_pauli_x(QuantumRegister *reg, int target_qubit);
 
@@ -256,7 +259,7 @@ int q_pauli_x(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_pauli_y(QuantumRegister *reg, int target_qubit);
 
@@ -269,7 +272,7 @@ int q_pauli_y(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_pauli_z(QuantumRegister *reg, int target_qubit);
 
@@ -283,7 +286,7 @@ int q_pauli_z(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_hadamard(QuantumRegister *reg, int target_qubit);
 
@@ -297,7 +300,7 @@ int q_hadamard(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_phase(QuantumRegister *reg, int target_qubit); // S gate
 
@@ -311,7 +314,7 @@ int q_phase(QuantumRegister *reg, int target_qubit); // S gate
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_t_gate(QuantumRegister *reg, int target_qubit); // T gate
 
@@ -327,7 +330,7 @@ int q_t_gate(QuantumRegister *reg, int target_qubit); // T gate
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_rx(QuantumRegister *reg, int target_qubit, qfloat theta);
 
@@ -341,7 +344,7 @@ int q_rx(QuantumRegister *reg, int target_qubit, qfloat theta);
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ry(QuantumRegister *reg, int target_qubit, qfloat theta);
 
@@ -355,7 +358,7 @@ int q_ry(QuantumRegister *reg, int target_qubit, qfloat theta);
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_rz(QuantumRegister *reg, int target_qubit, qfloat theta);
 
@@ -371,14 +374,18 @@ int q_rz(QuantumRegister *reg, int target_qubit, qfloat theta);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @param theta Rotation angle.
- * @param phi Phase parameter.
- * @param lambda Phase parameter.
- * @return 1 on success.
+ * @param theta Rotation angle in radians.
+ * @param phi Phase parameter in radians.
+ * @param lambda Phase parameter in radians.
+ * @return 1 on success, 0 on failure.
  */
 int q_u3(QuantumRegister *reg, int target_qubit, qfloat theta, qfloat phi, qfloat lambda);
 
 // Two Qubit Gates
+// Note on bit-ordering: state vector indices are little-endian (bit k = 1 << k).
+// Multi-qubit gate matrices in this documentation use standard textbook order
+// |arg1, arg2> (and |c1, c2, target> for 3-qubit gates), where the first argument
+// is the most significant bit of the matrix basis index.
 
 /**
  * @brief Applies the Controlled-NOT (CNOT) gate.
@@ -393,7 +400,7 @@ int q_u3(QuantumRegister *reg, int target_qubit, qfloat theta, qfloat phi, qfloa
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cnot(QuantumRegister *reg, int control, int target);
 
@@ -410,7 +417,7 @@ int q_cnot(QuantumRegister *reg, int control, int target);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cy(QuantumRegister *reg, int control, int target);
 
@@ -427,7 +434,7 @@ int q_cy(QuantumRegister *reg, int control, int target);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cz(QuantumRegister *reg, int control, int target);
 
@@ -444,8 +451,8 @@ int q_cz(QuantumRegister *reg, int control, int target);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @param theta Phase angle.
- * @return 1 on success.
+ * @param theta Phase angle in radians.
+ * @return 1 on success, 0 on failure.
  */
 int q_cp(QuantumRegister *reg, int control, int target, qfloat theta);
 
@@ -461,7 +468,7 @@ int q_cp(QuantumRegister *reg, int control, int target, qfloat theta);
  * @param reg Pointer to the QuantumRegister.
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_swap(QuantumRegister *reg, int qubit1, int qubit2);
 
@@ -485,7 +492,7 @@ int q_swap(QuantumRegister *reg, int qubit1, int qubit2);
  * @param control1 Index of the first control qubit.
  * @param control2 Index of the second control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ccnot(QuantumRegister *reg, int control1, int control2, int target); // Toffoli
 
@@ -498,7 +505,7 @@ int q_ccnot(QuantumRegister *reg, int control1, int control2, int target); // To
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the qubit to measure.
- * @return The result of the measurement (0 or 1).
+ * @return The result of the measurement (0 or 1), or -1 on invalid input.
  */
 int measure(QuantumRegister *reg, int target_qubit);
 
@@ -511,7 +518,7 @@ int measure(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the qubit.
- * @return Probability [0.0, 1.0].
+ * @return Probability [0.0, 1.0], or 0.0 on invalid input.
  */
 qfloat get_prob_zero(const QuantumRegister *reg, int target_qubit);
 
@@ -522,7 +529,7 @@ qfloat get_prob_zero(const QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the qubit.
- * @return Probability [0.0, 1.0].
+ * @return Probability [0.0, 1.0], or 0.0 on invalid input.
  */
 qfloat get_prob_one(const QuantumRegister *reg, int target_qubit);
 
@@ -535,7 +542,7 @@ qfloat get_prob_one(const QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_identity(QuantumRegister *reg, int target_qubit);
 
@@ -550,20 +557,21 @@ int q_identity(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_sqrt_x(QuantumRegister *reg, int target_qubit);
 
 /**
  * @brief Applies the Square-Root of Z gate (√Z) to a target qubit.
  *
+ * Equivalent to the Phase (S) gate, since S^2 = Z.
  * Matrix:
- * │ 1        0    │
- * │ 0  e^(iπ/4) │
+ * │ 1  0 │
+ * │ 0  i │
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_sqrt_z(QuantumRegister *reg, int target_qubit);
 
@@ -578,7 +586,7 @@ int q_sqrt_z(QuantumRegister *reg, int target_qubit);
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
  * @param lambda Phase angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_u1(QuantumRegister *reg, int target_qubit, qfloat lambda);
 
@@ -593,26 +601,26 @@ int q_u1(QuantumRegister *reg, int target_qubit, qfloat lambda);
  * @param target_qubit Index of the target qubit.
  * @param phi Phase parameter in radians.
  * @param lambda Phase parameter in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_u2(QuantumRegister *reg, int target_qubit, qfloat phi, qfloat lambda);
 
 /**
  * @brief Applies the Phase gate (P) to a target qubit.
  *
- * Equivalent to T^n where n is an integer. Rotates phase by π/2 around Z axis.
+ * Equivalent to T^2. Rotates phase by π/2 around Z axis.
  * Matrix:
  * │ 1  0 │
  * │ 0  i │
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_p(QuantumRegister *reg, int target_qubit);
 
 /**
- * @brief Applies the Phase dagger gate (P) to a target qubit.
+ * @brief Applies the Phase dagger gate (P†) to a target qubit.
  *
  * Inverse of Phase gate. Rotates phase by -π/2 around Z axis.
  * Matrix:
@@ -621,7 +629,7 @@ int q_p(QuantumRegister *reg, int target_qubit);
  *
  * @param reg Pointer to the QuantumRegister.
  * @param target_qubit Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_p_dagger(QuantumRegister *reg, int target_qubit);
 
@@ -634,7 +642,7 @@ int q_p_dagger(QuantumRegister *reg, int target_qubit);
  * @param reg Pointer to the QuantumRegister.
  * @param first_qubit First qubit index.
  * @param num_qubits Number of qubits to apply Hadamard.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_hadamard_row(QuantumRegister *reg, int first_qubit, int num_qubits);
 
@@ -645,7 +653,7 @@ int q_hadamard_row(QuantumRegister *reg, int first_qubit, int num_qubits);
  * Creates the uniform superposition state |+...+>.
  *
  * @param reg Pointer to the QuantumRegister.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_walsh(QuantumRegister *reg);
 
@@ -662,7 +670,7 @@ int q_walsh(QuantumRegister *reg);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ch(QuantumRegister *reg, int control, int target);
 
@@ -679,7 +687,7 @@ int q_ch(QuantumRegister *reg, int control, int target);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cs(QuantumRegister *reg, int control, int target);
 
@@ -696,7 +704,7 @@ int q_cs(QuantumRegister *reg, int control, int target);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ct(QuantumRegister *reg, int control, int target);
 
@@ -714,7 +722,7 @@ int q_ct(QuantumRegister *reg, int control, int target);
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_crx(QuantumRegister *reg, int control, int target, qfloat theta);
 
@@ -732,7 +740,7 @@ int q_crx(QuantumRegister *reg, int control, int target, qfloat theta);
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cry(QuantumRegister *reg, int control, int target, qfloat theta);
 
@@ -750,7 +758,7 @@ int q_cry(QuantumRegister *reg, int control, int target, qfloat theta);
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_crz(QuantumRegister *reg, int control, int target, qfloat theta);
 
@@ -768,7 +776,7 @@ int q_crz(QuantumRegister *reg, int control, int target, qfloat theta);
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
  * @param lambda Phase angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cu1(QuantumRegister *reg, int control, int target, qfloat lambda);
 
@@ -785,12 +793,12 @@ int q_cu1(QuantumRegister *reg, int control, int target, qfloat lambda);
  * @param reg Pointer to the QuantumRegister.
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_iswap(QuantumRegister *reg, int qubit1, int qubit2);
 
 /**
- * @brief Applies the Square-Root of CNOT (CNOT) gate.
+ * @brief Applies the Square-Root of CNOT (√CNOT) gate.
  *
  * Also known as sqrt(CX). Useful for creating entangled states
  * from product states.
@@ -800,12 +808,12 @@ int q_iswap(QuantumRegister *reg, int qubit1, int qubit2);
  * │ 0  0  (1+i)/2  (1-i)/2 │
  * │ 0  0  (1-i)/2  (1+i)/2 │
  *
- * (Matriz completa: √CNOT = (I ⊗ H) · CZ · (I ⊗ H))
+ * (Decomposition: √CNOT = (I ⊗ H) · CS · (I ⊗ H))
  *
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_sqrt_cnot(QuantumRegister *reg, int control, int target);
 
@@ -823,7 +831,7 @@ int q_sqrt_cnot(QuantumRegister *reg, int control, int target);
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_rxx(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
 
@@ -841,7 +849,7 @@ int q_rxx(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ryy(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
 
@@ -859,7 +867,7 @@ int q_ryy(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
  * @param theta Rotation angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_rzz(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
 
@@ -876,7 +884,7 @@ int q_rzz(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta);
  * @param reg Pointer to the QuantumRegister.
  * @param qubit1 Index of the first qubit.
  * @param qubit2 Index of the second qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ecr(QuantumRegister *reg, int qubit1, int qubit2);
 
@@ -893,7 +901,7 @@ int q_ecr(QuantumRegister *reg, int qubit1, int qubit2);
  * @param reg Pointer to the QuantumRegister.
  * @param control Index of the control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cz_equiv(QuantumRegister *reg, int control, int target);
 
@@ -915,7 +923,7 @@ int q_cz_equiv(QuantumRegister *reg, int control, int target);
  * @param control Index of the control qubit.
  * @param target1 Index of the first target qubit.
  * @param target2 Index of the second target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_fredkin(QuantumRegister *reg, int control, int target1, int target2);
 
@@ -937,7 +945,7 @@ int q_fredkin(QuantumRegister *reg, int control, int target1, int target2);
  * @param control1 Index of the first control qubit.
  * @param control2 Index of the second control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_cch(QuantumRegister *reg, int control1, int control2, int target);
 
@@ -960,7 +968,7 @@ int q_cch(QuantumRegister *reg, int control1, int control2, int target);
  * @param control1 Index of the first control qubit.
  * @param control2 Index of the second control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ccz(QuantumRegister *reg, int control1, int control2, int target);
 
@@ -983,7 +991,7 @@ int q_ccz(QuantumRegister *reg, int control1, int control2, int target);
  * @param control2 Index of the second control qubit.
  * @param target Index of the target qubit.
  * @param theta Phase angle in radians.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat theta);
 
@@ -1005,7 +1013,7 @@ int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat t
  * @param control1 Index of the first control qubit.
  * @param control2 Index of the second control qubit.
  * @param target Index of the target qubit.
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int q_toffoli(QuantumRegister *reg, int control1, int control2, int target);
 
@@ -1041,12 +1049,14 @@ qfloat* q_measure_partial(const QuantumRegister *reg, const int *qubits, int num
  * @brief Measures a qubit in an arbitrary basis.
  *
  * Measures in basis X, Y, or Z.
- * Basis: 0=X, 1=Y, 2=Z
+ * Basis: 0=X, 1=Y, 2=Z.
+ * When measuring in basis X or Y, the target qubit is rotated into the
+ * computational (Z) basis before collapsing the state vector.
  *
  * @param reg Pointer to the QuantumRegister.
  * @param qubit Index of the qubit to measure.
  * @param basis Basis to measure in (0=X, 1=Y, 2=Z).
- * @return Measurement result (0 or 1).
+ * @return Measurement result (0 or 1), or -1 on invalid input/basis.
  */
 int q_measure_basis(QuantumRegister *reg, int qubit, int basis);
 
@@ -1069,7 +1079,7 @@ int q_normalize(QuantumRegister *reg);
  *
  * @param reg1 Pointer to the first QuantumRegister.
  * @param reg2 Pointer to the second QuantumRegister.
- * @return Fidelity value [0.0, 1.0].
+ * @return Fidelity value [0.0, 1.0], or 0.0 on invalid/mismatched input.
  */
 qfloat q_fidelity(const QuantumRegister *reg1, const QuantumRegister *reg2);
 
@@ -1081,9 +1091,9 @@ qfloat q_fidelity(const QuantumRegister *reg1, const QuantumRegister *reg2);
  * @param reg Pointer to the QuantumRegister.
  * @param qubits_to_trace Array of qubit indices to trace out.
  * @param num_qubits Number of qubits to trace out.
- * @param remaining_qubits Output array for remaining qubit indices.
+ * @param remaining_qubits Input array of qubit indices to keep in the reduced state.
  * @param num_remaining Number of remaining qubits.
- * @return Pointer to array of probabilities for each basis state of remaining qubits.
+ * @return Pointer to array of probabilities for each basis state of remaining qubits, or NULL on failure.
  *         Caller is responsible for freeing the returned array.
  */
 qfloat* q_partial_trace(const QuantumRegister *reg, const int *qubits_to_trace, 
@@ -1104,8 +1114,5 @@ QuantumRegister* q_copy(const QuantumRegister *reg);
 #define q_cswap             q_fredkin
 #define q_sqrt_cx           q_sqrt_cnot
 #define q_toffoli_gate      q_toffoli
-#define q_p                 q_phase
-#define q_cz_equiv          q_cz
-#define q_toffoli           q_ccnot
 
 #endif

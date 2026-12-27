@@ -3,8 +3,22 @@
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
 #include "qc2_internal.h"
+#include <stdint.h>
 
 #if defined(QC2_USE_OPENCL)
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+static atomic_flag qc2_cl_spinlock = ATOMIC_FLAG_INIT;
+static void qc2_cl_lock(void) {
+    while (atomic_flag_test_and_set_explicit(&qc2_cl_spinlock, memory_order_acquire)) {}
+}
+static void qc2_cl_unlock(void) {
+    atomic_flag_clear_explicit(&qc2_cl_spinlock, memory_order_release);
+}
+#else
+static void qc2_cl_lock(void) {}
+static void qc2_cl_unlock(void) {}
+#endif
 // -- OpenCL Globals --
 static cl_context cl_ctx = NULL;
 static cl_command_queue cl_queue = NULL;
@@ -127,20 +141,17 @@ static const char *CL_KERNEL_SOURCE_4 =
 "                                 unsigned int target2) \n"
 "{ \n"
 "    size_t i = get_global_id(0); \n"
+"    unsigned int min_t = (target1 < target2) ? target1 : target2; \n"
+"    unsigned int max_t = (target1 > target2) ? target1 : target2; \n"
 "    size_t c_bit = 1UL << control; \n"
-"    size_t t1_bit = 1UL << target1; \n"
-"    size_t t2_bit = 1UL << target2; \n"
-"    \n"
-"    size_t mask_low = t1_bit - 1; \n"
+"    size_t min_bit = 1UL << min_t; \n"
+"    size_t max_bit = 1UL << max_t; \n"
+"    size_t mask_low = min_bit - 1; \n"
 "    size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1); \n"
-"    size_t mask_mid = (t2_bit - 1) & ~mask_low; \n"
-"    size_t t2 = (t1 & mask_mid) | ((t1 & ~mask_mid) << 1); \n"
-"    size_t t3 = (t2 & (t2_bit - 1)) | ((t2 & ~(t2_bit - 1)) << 1); \n"
-"    \n"
-"    if ((t3 & c_bit) != 0) { \n"
-"        size_t idx01 = t3 | t2_bit; \n"
-"        size_t idx10 = t3 | t1_bit; \n"
-"        \n"
+"    size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1); \n"
+"    if ((idx_base & c_bit) != 0) { \n"
+"        size_t idx01 = idx_base | min_bit; \n"
+"        size_t idx10 = idx_base | max_bit; \n"
 "        qcomplex tmp = state[idx01]; \n"
 "        state[idx01] = state[idx10]; \n"
 "        state[idx10] = tmp; \n"
@@ -159,66 +170,170 @@ static const char *CL_KERNEL_SOURCE_5 =
 "    size_t c2_bit = 1UL << c2; \n"
 "    size_t t_bit = 1UL << target; \n"
 "    size_t mask_low = t_bit - 1; \n"
-"    \n"
 "    size_t idx0 = (i & mask_low) | ((i & ~mask_low) << 1); \n"
-"    \n"
-"    if ((idx0 & c1_bit) && (idx0 & c2_bit) && (idx0 & t_bit)) { \n"
-"        state[idx0] = (qcomplex)(-state[idx0].x, -state[idx0].y); \n"
+"    if ((idx0 & c1_bit) && (idx0 & c2_bit)) { \n"
+"        size_t idx1 = idx0 | t_bit; \n"
+"        state[idx1] = (qcomplex)(-state[idx1].x, -state[idx1].y); \n"
 "    } \n"
 "} \n";
 
+#if defined(QC2_USE_DOUBLE)
+static const char *CACHE_FILENAME = "qc2_kernel_cache_double.bin";
+#elif defined(QC2_USE_FLOAT)
+static const char *CACHE_FILENAME = "qc2_kernel_cache_float.bin";
+#else
 static const char *CACHE_FILENAME = "qc2_kernel_cache.bin";
+#endif
 
-static int save_program_binary(cl_program prog, const char *filename) {
-    cl_uint num_devices;
-    clGetProgramInfo(prog, CL_PROGRAM_NUM_DEVICES, sizeof(cl_uint), &num_devices, NULL);
-    if (num_devices == 0) return 0;
+#define QC2_CACHE_MAGIC   0x51433243u
+#define QC2_CACHE_VERSION 1u
 
-    // Get sizes
-    size_t *sizes = malloc(sizeof(size_t) * num_devices);
-    clGetProgramInfo(prog, CL_PROGRAM_BINARY_SIZES, sizeof(size_t) * num_devices, sizes, NULL);
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint64_t hash;
+} Qc2CacheHeader;
 
-    // Get binaries
-    unsigned char **binaries = malloc(sizeof(unsigned char*) * num_devices);
+static uint64_t fnv1a_update(uint64_t h, const void *data, size_t len) {
+    const unsigned char *bytes = (const unsigned char *)data;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint64_t)bytes[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t compute_kernel_cache_hash(cl_device_id device, const char *header) {
+    uint64_t h = 14695981039346656037ULL;
+    h = fnv1a_update(h, header, strlen(header) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_1, strlen(CL_KERNEL_SOURCE_1) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_2, strlen(CL_KERNEL_SOURCE_2) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_3, strlen(CL_KERNEL_SOURCE_3) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_4, strlen(CL_KERNEL_SOURCE_4) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_5, strlen(CL_KERNEL_SOURCE_5) + 1);
+
+    char dev_info[256];
+    size_t info_len = 0;
+    if (clGetDeviceInfo(device, CL_DEVICE_NAME, sizeof(dev_info), dev_info, &info_len) == CL_SUCCESS && info_len > 0) {
+        h = fnv1a_update(h, dev_info, info_len);
+    }
+    info_len = 0;
+    if (clGetDeviceInfo(device, CL_DRIVER_VERSION, sizeof(dev_info), dev_info, &info_len) == CL_SUCCESS && info_len > 0) {
+        h = fnv1a_update(h, dev_info, info_len);
+    }
+    return h;
+}
+
+static const char* get_precision_kernel_header(void) {
+    #if defined(QC2_USE_DOUBLE)
+        return "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n"
+               "typedef double qreal;\n"
+               "typedef double2 qcomplex;\n";
+    #elif defined(QC2_USE_FLOAT)
+        return "typedef float qreal;\n"
+               "typedef float2 qcomplex;\n";
+    #else
+        #error "Precision not defined."
+    #endif
+}
+
+static int save_program_binary(cl_program prog, const char *filename, uint64_t expected_hash) {
+    cl_uint num_devices = 0;
+    if (clGetProgramInfo(prog, CL_PROGRAM_NUM_DEVICES, sizeof(cl_uint), &num_devices, NULL) != CL_SUCCESS ||
+        num_devices == 0) {
+        return 0;
+    }
+
+    size_t *sizes = calloc(num_devices, sizeof(size_t));
+    if (!sizes) return 0;
+
+    if (clGetProgramInfo(prog, CL_PROGRAM_BINARY_SIZES, sizeof(size_t) * num_devices, sizes, NULL) != CL_SUCCESS ||
+        sizes[0] == 0) {
+        free(sizes);
+        return 0;
+    }
+
+    unsigned char **binaries = calloc(num_devices, sizeof(unsigned char*));
+    if (!binaries) {
+        free(sizes);
+        return 0;
+    }
+
+    int alloc_ok = 1;
     for (cl_uint i = 0; i < num_devices; i++) {
-        binaries[i] = malloc(sizes[i]);
-    }
-    clGetProgramInfo(prog, CL_PROGRAM_BINARIES, sizeof(unsigned char*) * num_devices, binaries, NULL);
-
-    // Save the first binary (assuming 1 device for now)
-    FILE *fp = fopen(filename, "wb");
-    if (fp) {
-        fwrite(binaries[0], 1, sizes[0], fp);
-        fclose(fp);
+        if (sizes[i] > 0) {
+            binaries[i] = malloc(sizes[i]);
+            if (!binaries[i]) {
+                alloc_ok = 0;
+                break;
+            }
+        }
     }
 
-    // Cleanup
+    int saved = 0;
+    if (alloc_ok &&
+        clGetProgramInfo(prog, CL_PROGRAM_BINARIES, sizeof(unsigned char*) * num_devices, binaries, NULL) == CL_SUCCESS &&
+        binaries[0] != NULL) {
+        FILE *fp = fopen(filename, "wb");
+        if (fp) {
+            Qc2CacheHeader hdr;
+            hdr.magic = QC2_CACHE_MAGIC;
+            hdr.version = QC2_CACHE_VERSION;
+            hdr.hash = expected_hash;
+            if (fwrite(&hdr, sizeof(hdr), 1, fp) == 1 &&
+                fwrite(binaries[0], 1, sizes[0], fp) == sizes[0]) {
+                saved = 1;
+            }
+            if (fclose(fp) != 0) saved = 0;
+        }
+    }
+
     for (cl_uint i = 0; i < num_devices; i++) free(binaries[i]);
     free(binaries);
     free(sizes);
-    return (fp != NULL);
+    return saved;
 }
 
-static unsigned char* load_program_binary(const char *filename, size_t *size) {
+static unsigned char* load_program_binary(const char *filename, size_t *size, uint64_t expected_hash) {
     FILE *fp = fopen(filename, "rb");
     if (!fp) return NULL;
 
-    fseek(fp, 0, SEEK_END);
-    long pos = ftell(fp);
-    if (pos < 0) {
+    if (fseek(fp, 0, SEEK_END) != 0) {
         fclose(fp);
         return NULL;
     }
-    *size = (size_t)pos;
-    rewind(fp);
+    long pos = ftell(fp);
+    if (pos <= (long)sizeof(Qc2CacheHeader)) {
+        fclose(fp);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return NULL;
+    }
 
-    unsigned char *binary = malloc(*size);
-    if (fread(binary, 1, *size, fp) != *size) {
+    Qc2CacheHeader hdr;
+    if (fread(&hdr, sizeof(hdr), 1, fp) != 1 ||
+        hdr.magic != QC2_CACHE_MAGIC ||
+        hdr.version != QC2_CACHE_VERSION ||
+        hdr.hash != expected_hash) {
+        fclose(fp);
+        return NULL;
+    }
+
+    size_t payload_size = (size_t)pos - sizeof(Qc2CacheHeader);
+    unsigned char *binary = malloc(payload_size);
+    if (!binary) {
+        fclose(fp);
+        return NULL;
+    }
+    if (fread(binary, 1, payload_size, fp) != payload_size) {
         free(binary);
         fclose(fp);
         return NULL;
     }
     fclose(fp);
+    *size = payload_size;
     return binary;
 }
 
@@ -227,7 +342,7 @@ static unsigned char* load_program_binary(const char *filename, size_t *size) {
  *
  * Compiles the kernels.
  *
- * @return 1 on success.
+ * @return 1 on success, 0 on failure.
  */
 int init_opencl(void) {
     if (cl_ctx) return 1;
@@ -261,16 +376,23 @@ int init_opencl(void) {
         #pragma GCC diagnostic pop
     #endif
 
-    if (!cl_queue) return 0;
+    if (!cl_queue) {
+        cleanup_opencl();
+        return 0;
+    }
 
-    // Try loading binary
-    size_t bin_size;
-    unsigned char *bin = load_program_binary(CACHE_FILENAME, &bin_size);
+    // Compute content + device/driver hash for cache validation
+    const char *header = get_precision_kernel_header();
+    uint64_t cache_hash = compute_kernel_cache_hash(device, header);
+
+    // Try loading verified binary
+    size_t bin_size = 0;
+    unsigned char *bin = load_program_binary(CACHE_FILENAME, &bin_size, cache_hash);
 
     int built_from_source = 0;
 
     if (bin) {
-        cl_int binary_status;
+        cl_int binary_status = CL_SUCCESS;
         cl_prog = clCreateProgramWithBinary(cl_ctx, 1, &device, &bin_size, (const unsigned char**)&bin, &binary_status, &err);
         free(bin);
 
@@ -288,20 +410,6 @@ int init_opencl(void) {
     }
 
     if (!cl_prog) {
-        // Build from source
-        const char *header;
-        #if defined(QC2_USE_DOUBLE)
-            header = "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n"
-                        "typedef double qreal;\n"
-                        "typedef double2 qcomplex;\n";
-        #elif defined(QC2_USE_FLOAT)
-            header = "#pragma OPENCL EXTENSION cl_khr_fp32 : enable\n"
-                        "typedef float qreal;\n"
-                        "typedef float2 qcomplex;\n";
-        #else
-            #error "Precision not defined."
-        #endif
-
         const char *sources[] = {
             header, 
             CL_KERNEL_SOURCE_1, 
@@ -311,39 +419,62 @@ int init_opencl(void) {
             CL_KERNEL_SOURCE_5
         };
         cl_prog = clCreateProgramWithSource(cl_ctx, 6, sources, NULL, &err);
-        if (!cl_prog) return 0;
+        if (!cl_prog) {
+            cleanup_opencl();
+            return 0;
+        }
 
         err = clBuildProgram(cl_prog, 1, &device, NULL, NULL, NULL);
         if (err != CL_SUCCESS) {
-            size_t len;
-            clGetProgramBuildInfo(cl_prog, device, CL_PROGRAM_BUILD_LOG, 0, NULL, &len);
-            char *log = malloc(len);
-            clGetProgramBuildInfo(cl_prog, device, CL_PROGRAM_BUILD_LOG, len, log, NULL);
-            fprintf(stderr, "OpenCL Build Error:\n%s\n", log);
-            free(log);
+            size_t len = 0;
+            if (clGetProgramBuildInfo(cl_prog, device, CL_PROGRAM_BUILD_LOG, 0, NULL, &len) == CL_SUCCESS && len > 0) {
+                char *log = malloc(len);
+                if (log) {
+                    if (clGetProgramBuildInfo(cl_prog, device, CL_PROGRAM_BUILD_LOG, len, log, NULL) == CL_SUCCESS) {
+                        fprintf(stderr, "OpenCL Build Error:\n%s\n", log);
+                    }
+                    free(log);
+                }
+            }
+            cleanup_opencl();
             return 0;
         }
         built_from_source = 1;
     }
 
     if (built_from_source) {
-        save_program_binary(cl_prog, CACHE_FILENAME);
+        save_program_binary(cl_prog, CACHE_FILENAME, cache_hash);
     }
 
     k_apply_gate = clCreateKernel(cl_prog, "apply_gate", &err);
-    if (!k_apply_gate) return 0;
+    if (!k_apply_gate) {
+        cleanup_opencl();
+        return 0;
+    }
 
     k_apply_controlled_gate = clCreateKernel(cl_prog, "apply_controlled_gate", &err);
-    if (!k_apply_controlled_gate) return 0;
+    if (!k_apply_controlled_gate) {
+        cleanup_opencl();
+        return 0;
+    }
 
     k_apply_toffoli_gate = clCreateKernel(cl_prog, "apply_toffoli_gate", &err);
-    if (!k_apply_toffoli_gate) return 0;
+    if (!k_apply_toffoli_gate) {
+        cleanup_opencl();
+        return 0;
+    }
 
     k_apply_fredkin_gate = clCreateKernel(cl_prog, "apply_fredkin_gate", &err);
-    if (!k_apply_fredkin_gate) return 0;
+    if (!k_apply_fredkin_gate) {
+        cleanup_opencl();
+        return 0;
+    }
 
     k_apply_ccz_gate = clCreateKernel(cl_prog, "apply_ccz_gate", &err);
-    if (!k_apply_ccz_gate) return 0;
+    if (!k_apply_ccz_gate) {
+        cleanup_opencl();
+        return 0;
+    }
 
     return 1;
 }
@@ -366,6 +497,9 @@ void cleanup_opencl(void) {
     cl_prog = NULL;
     k_apply_gate = NULL;
     k_apply_controlled_gate = NULL;
+    k_apply_toffoli_gate = NULL;
+    k_apply_fredkin_gate = NULL;
+    k_apply_ccz_gate = NULL;
 }
 
 /**
@@ -374,9 +508,10 @@ void cleanup_opencl(void) {
  * @param reg QuantumRegister
  */
 void sync_to_device(QuantumRegister *reg) {
-    if (!reg->device_amplitudes) return;
-    clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, reg->dim * sizeof(cfloat), reg->amplitudes, 0, NULL, NULL);
-    reg->device_dirty = 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue) return;
+    if (clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, reg->dim * sizeof(cfloat), reg->amplitudes, 0, NULL, NULL) == CL_SUCCESS) {
+        reg->device_dirty = 0;
+    }
 }
 
 /**
@@ -387,20 +522,21 @@ void sync_to_device(QuantumRegister *reg) {
  * @param reg QuantumRegister
  */
 void sync_to_host(QuantumRegister *reg) {
-    if (!reg->device_amplitudes) return;
+    if (!reg || !reg->device_amplitudes || !cl_queue) return;
     if (!reg->device_dirty) return;
-    clEnqueueReadBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, reg->dim * sizeof(cfloat), reg->amplitudes, 0, NULL, NULL);
-    reg->device_dirty = 0;
+    if (clEnqueueReadBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, reg->dim * sizeof(cfloat), reg->amplitudes, 0, NULL, NULL) == CL_SUCCESS) {
+        reg->device_dirty = 0;
+    }
 }
 
 /**
  * @brief Allocates and initializes OpenCL buffer for a register.
  *
  * @param reg QuantumRegister
- * @return 1 on success
+ * @return 1 on success, 0 on failure.
  */
 int qc2_opencl_init_register(QuantumRegister *reg) {
-    if (!cl_ctx) return 0;
+    if (!reg || !cl_ctx || !cl_queue) return 0;
     cl_int err;
     reg->device_amplitudes = clCreateBuffer(cl_ctx, CL_MEM_READ_WRITE, reg->dim * sizeof(cfloat), NULL, &err);
     if (err != CL_SUCCESS) return 0;
@@ -408,7 +544,7 @@ int qc2_opencl_init_register(QuantumRegister *reg) {
     reg->device_dirty = 0;
 
     // Initialize with zeros or default pattern
-    cfloat zero_pattern = Q_0_0 + Q_0_0 * I;
+    cfloat zero_pattern = Q_0_0 + Q_0_0 * Q_I;
     if (CL_TARGET_OPENCL_VERSION >= 120) {
         err = clEnqueueFillBuffer(cl_queue, reg->device_amplitudes, &zero_pattern, sizeof(cfloat), 0, reg->dim * sizeof(cfloat), 0, NULL, NULL);
     } else {
@@ -421,7 +557,9 @@ int qc2_opencl_init_register(QuantumRegister *reg) {
     } else {
         // Set first element to 1.0 (since we assume reg->amplitudes[0] is 1.0)
         cfloat initial_state = reg->amplitudes[0];
-        clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, sizeof(cfloat), &initial_state, 0, NULL, NULL);
+        if (clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, sizeof(cfloat), &initial_state, 0, NULL, NULL) != CL_SUCCESS) {
+            sync_to_device(reg);
+        }
     }
     return 1;
 }
@@ -432,7 +570,7 @@ int qc2_opencl_init_register(QuantumRegister *reg) {
  * @param reg QuantumRegister
  */
 void qc2_opencl_free_register(QuantumRegister *reg) {
-    if (reg->device_amplitudes) {
+    if (reg && reg->device_amplitudes) {
         clReleaseMemObject(reg->device_amplitudes);
         reg->device_amplitudes = NULL;
     }
@@ -444,9 +582,9 @@ void qc2_opencl_free_register(QuantumRegister *reg) {
  * @param reg QuantumRegister
  */
 void qc2_opencl_reset_register(QuantumRegister *reg) {
-    if (!reg->device_amplitudes) return;
+    if (!reg || !reg->device_amplitudes || !cl_queue) return;
     cl_int err;
-    cfloat zero_pattern = Q_0_0 + Q_0_0 * I;
+    cfloat zero_pattern = Q_0_0 + Q_0_0 * Q_I;
 
     if (CL_TARGET_OPENCL_VERSION >= 120) {
         err = clEnqueueFillBuffer(cl_queue, reg->device_amplitudes, &zero_pattern, sizeof(cfloat), 0, reg->dim * sizeof(cfloat), 0, NULL, NULL);
@@ -459,7 +597,11 @@ void qc2_opencl_reset_register(QuantumRegister *reg) {
         sync_to_device(reg);
     } else {
         cfloat initial_state = reg->amplitudes[0];
-        clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, sizeof(cfloat), &initial_state, 0, NULL, NULL);
+        if (clEnqueueWriteBuffer(cl_queue, reg->device_amplitudes, CL_TRUE, 0, sizeof(cfloat), &initial_state, 0, NULL, NULL) == CL_SUCCESS) {
+            reg->device_dirty = 0;
+        } else {
+            sync_to_device(reg);
+        }
     }
 }
 
@@ -472,13 +614,13 @@ void qc2_opencl_reset_register(QuantumRegister *reg) {
  * @param u01 Matrix element
  * @param u10 Matrix element
  * @param u11 Matrix element
- * @return 1 on success
+ * @return 1 on success, 0 on failure.
  */
 int apply_gate_opencl(QuantumRegister *reg, int target,
                         cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
-    if (!reg->device_amplitudes) return 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_gate) return 0;
 
-    cl_int err;
+    cl_int err = CL_SUCCESS;
     qfloat args[8] = {
         Q_CREAL(u00), Q_CIMAG(u00),
         Q_CREAL(u01), Q_CIMAG(u01),
@@ -488,15 +630,20 @@ int apply_gate_opencl(QuantumRegister *reg, int target,
 
     unsigned int target_arg = (unsigned int)target;
 
-    int arg_idx = 0;
-    clSetKernelArg(k_apply_gate, (cl_uint)arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
-    clSetKernelArg(k_apply_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &target_arg);
-    for(int i=0; i<8; i++) clSetKernelArg(k_apply_gate, (cl_uint)arg_idx++, sizeof(qfloat), &args[i]);
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_gate, arg_idx++, sizeof(unsigned int), &target_arg);
+    for (int i = 0; i < 8; i++) {
+        err |= clSetKernelArg(k_apply_gate, arg_idx++, sizeof(qfloat), &args[i]);
+    }
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim / 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
 
-    size_t global_work_size = reg->dim / 2;
-    err = clEnqueueNDRangeKernel(cl_queue, k_apply_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     if (err != CL_SUCCESS) return 0;
-
     reg->device_dirty = 1;
     return 1;
 }
@@ -511,13 +658,13 @@ int apply_gate_opencl(QuantumRegister *reg, int target,
  * @param u01 Matrix element
  * @param u10 Matrix element
  * @param u11 Matrix element
- * @return 1 on success
+ * @return 1 on success, 0 on failure.
  */
 int apply_controlled_gate_opencl(QuantumRegister *reg, int control, int target,
                                 cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
-    if (!reg->device_amplitudes) return 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_controlled_gate) return 0;
 
-    cl_int err;
+    cl_int err = CL_SUCCESS;
     qfloat args[8] = {
         Q_CREAL(u00), Q_CIMAG(u00),
         Q_CREAL(u01), Q_CIMAG(u01),
@@ -528,25 +675,43 @@ int apply_controlled_gate_opencl(QuantumRegister *reg, int control, int target,
     unsigned int control_arg = (unsigned int)control;
     unsigned int target_arg = (unsigned int)target;
 
-    int arg_idx = 0;
-    clSetKernelArg(k_apply_controlled_gate, (cl_uint)arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
-    clSetKernelArg(k_apply_controlled_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &control_arg);
-    clSetKernelArg(k_apply_controlled_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &target_arg);
-    for(int i=0; i<8; i++) clSetKernelArg(k_apply_controlled_gate, (cl_uint)arg_idx++, sizeof(qfloat), &args[i]);
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_controlled_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_controlled_gate, arg_idx++, sizeof(unsigned int), &control_arg);
+    err |= clSetKernelArg(k_apply_controlled_gate, arg_idx++, sizeof(unsigned int), &target_arg);
+    for (int i = 0; i < 8; i++) {
+        err |= clSetKernelArg(k_apply_controlled_gate, arg_idx++, sizeof(qfloat), &args[i]);
+    }
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim / 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_controlled_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
 
-    size_t global_work_size = reg->dim / 2;
-    err = clEnqueueNDRangeKernel(cl_queue, k_apply_controlled_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     if (err != CL_SUCCESS) return 0;
-
     reg->device_dirty = 1;
     return 1;
 }
 
+/**
+ * @brief Enqueues the Toffoli (doubly controlled 2x2) gate kernel.
+ *
+ * @param reg QuantumRegister
+ * @param control1 First control qubit index
+ * @param control2 Second control qubit index
+ * @param target Target qubit index
+ * @param u00 Matrix element (0,0)
+ * @param u01 Matrix element (0,1)
+ * @param u10 Matrix element (1,0)
+ * @param u11 Matrix element (1,1)
+ * @return 1 on success, 0 on failure.
+ */
 int apply_toffoli_gate_opencl(QuantumRegister *reg, int control1, int control2, int target,
                                 cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
-    if (!reg->device_amplitudes) return 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_toffoli_gate) return 0;
 
-    cl_int err;
+    cl_int err = CL_SUCCESS;
     qfloat args[8] = {
         Q_CREAL(u00), Q_CIMAG(u00),
         Q_CREAL(u01), Q_CIMAG(u01),
@@ -558,61 +723,90 @@ int apply_toffoli_gate_opencl(QuantumRegister *reg, int control1, int control2, 
     unsigned int c2_arg = (unsigned int)control2;
     unsigned int t_arg = (unsigned int)target;
 
-    int arg_idx = 0;
-    clSetKernelArg(k_apply_toffoli_gate, (cl_uint)arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
-    clSetKernelArg(k_apply_toffoli_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &c1_arg);
-    clSetKernelArg(k_apply_toffoli_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &c2_arg);
-    clSetKernelArg(k_apply_toffoli_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &t_arg);
-    for(int i=0; i<8; i++) clSetKernelArg(k_apply_toffoli_gate, (cl_uint)arg_idx++, sizeof(qfloat), &args[i]);
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_toffoli_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_toffoli_gate, arg_idx++, sizeof(unsigned int), &c1_arg);
+    err |= clSetKernelArg(k_apply_toffoli_gate, arg_idx++, sizeof(unsigned int), &c2_arg);
+    err |= clSetKernelArg(k_apply_toffoli_gate, arg_idx++, sizeof(unsigned int), &t_arg);
+    for (int i = 0; i < 8; i++) {
+        err |= clSetKernelArg(k_apply_toffoli_gate, arg_idx++, sizeof(qfloat), &args[i]);
+    }
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim / 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_toffoli_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
 
-    size_t global_work_size = reg->dim / 2;
-    err = clEnqueueNDRangeKernel(cl_queue, k_apply_toffoli_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     if (err != CL_SUCCESS) return 0;
-
     reg->device_dirty = 1;
     return 1;
 }
 
+/**
+ * @brief Enqueues the Fredkin (CSWAP) gate kernel.
+ *
+ * @param reg QuantumRegister
+ * @param control Control qubit index
+ * @param target1 First target qubit index
+ * @param target2 Second target qubit index
+ * @return 1 on success, 0 on failure.
+ */
 int apply_fredkin_gate_opencl(QuantumRegister *reg, int control, int target1, int target2) {
-    if (!reg->device_amplitudes) return 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_fredkin_gate) return 0;
 
-    cl_int err;
+    cl_int err = CL_SUCCESS;
     unsigned int c_arg = (unsigned int)control;
     unsigned int t1_arg = (unsigned int)target1;
     unsigned int t2_arg = (unsigned int)target2;
 
-    int arg_idx = 0;
-    clSetKernelArg(k_apply_fredkin_gate, (cl_uint)arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
-    clSetKernelArg(k_apply_fredkin_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &c_arg);
-    clSetKernelArg(k_apply_fredkin_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &t1_arg);
-    clSetKernelArg(k_apply_fredkin_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &t2_arg);
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_fredkin_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_fredkin_gate, arg_idx++, sizeof(unsigned int), &c_arg);
+    err |= clSetKernelArg(k_apply_fredkin_gate, arg_idx++, sizeof(unsigned int), &t1_arg);
+    err |= clSetKernelArg(k_apply_fredkin_gate, arg_idx++, sizeof(unsigned int), &t2_arg);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim / 4;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_fredkin_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
 
-    size_t global_work_size = reg->dim / 4;
-    err = clEnqueueNDRangeKernel(cl_queue, k_apply_fredkin_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     if (err != CL_SUCCESS) return 0;
-
     reg->device_dirty = 1;
     return 1;
 }
 
+/**
+ * @brief Enqueues the CCZ (doubly controlled Pauli-Z) gate kernel.
+ *
+ * @param reg QuantumRegister
+ * @param control1 First control qubit index
+ * @param control2 Second control qubit index
+ * @param target Target qubit index
+ * @return 1 on success, 0 on failure.
+ */
 int apply_ccz_gate_opencl(QuantumRegister *reg, int control1, int control2, int target) {
-    if (!reg->device_amplitudes) return 0;
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_ccz_gate) return 0;
 
-    cl_int err;
+    cl_int err = CL_SUCCESS;
     unsigned int c1_arg = (unsigned int)control1;
     unsigned int c2_arg = (unsigned int)control2;
     unsigned int t_arg = (unsigned int)target;
 
-    int arg_idx = 0;
-    clSetKernelArg(k_apply_ccz_gate, (cl_uint)arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
-    clSetKernelArg(k_apply_ccz_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &c1_arg);
-    clSetKernelArg(k_apply_ccz_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &c2_arg);
-    clSetKernelArg(k_apply_ccz_gate, (cl_uint)arg_idx++, sizeof(unsigned int), &t_arg);
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_ccz_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_ccz_gate, arg_idx++, sizeof(unsigned int), &c1_arg);
+    err |= clSetKernelArg(k_apply_ccz_gate, arg_idx++, sizeof(unsigned int), &c2_arg);
+    err |= clSetKernelArg(k_apply_ccz_gate, arg_idx++, sizeof(unsigned int), &t_arg);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim / 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_ccz_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
 
-    size_t global_work_size = reg->dim / 2;
-    err = clEnqueueNDRangeKernel(cl_queue, k_apply_ccz_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     if (err != CL_SUCCESS) return 0;
-
     reg->device_dirty = 1;
     return 1;
 }

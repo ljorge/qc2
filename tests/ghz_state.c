@@ -1,7 +1,18 @@
 #include "../qc2.h"
 
-// Default to 4 qubits if not specified
 #define DEFAULT_QUBITS 4
+
+static double get_time_sec(void) {
+#if defined(QC2_USE_OPENMP)
+    return omp_get_wtime();
+#elif defined(TIME_UTC)
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
 
 int main(int argc, const char *argv[]) {
     if (!qc2_init()) {
@@ -14,28 +25,20 @@ int main(int argc, const char *argv[]) {
         n_qubits = atoi(argv[1]);
         if (n_qubits < 2) n_qubits = 2;
         if (n_qubits > 30) {
-            printf("Warning: %d qubits requested. This requires significant RAM. Capping at 30? No, attempting as requested.\n", n_qubits);
-            // We'll let it try, but typical hardware limits exist.
+            printf("Warning: %d qubits requested. This requires significant RAM.\n", n_qubits);
         }
     }
 
     printf("GHZ State Simulation for %d qubits\n", n_qubits);
     printf("Expected Entanglement: |00...0> + |11...1>\n");
 
-    clock_t start_time = clock();
+    double start_time = get_time_sec();
     QuantumRegister *reg = create_register(n_qubits);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register for %d qubits.\n", n_qubits);
         qc2_destroy();
         return 1;
     }
-
-    // Algorithm:
-    // 1. H on Q0 -> |+00...0>
-    // 2. CNOT(0, 1) -> |00...0> + |110...0>
-    // 3. CNOT(1, 2) -> |000...0> + |111...0>
-    // ...
-    // n. CNOT(n-2, n-1)
 
     printf("1. Applying Hadamard to Q0...\n");
     q_hadamard(reg, 0);
@@ -45,21 +48,26 @@ int main(int argc, const char *argv[]) {
         q_cnot(reg, i, i + 1);
     }
 
-    clock_t end_comp = clock();
-    double comp_time = (double)(end_comp - start_time) / CLOCKS_PER_SEC;
-    printf("State preparation took: %.4f seconds\n", comp_time);
+    double end_comp = get_time_sec();
+    printf("State preparation took: %.4f seconds\n", end_comp - start_time);
 
-    // Verification
-    // We will measure all qubits.
-    // They should ALL be 0 or ALL be 1.
+    // Pre-measurement verification of GHZ amplitudes and probability
+    const qfloat inv_s2 = Q_1_0 / Q_SQRT(Q_2_0);
+    qfloat p0 = get_prob_one(reg, 0); // Also syncs OpenCL host memory if enabled
+    int state_ok = (Q_ABS(p0 - Q_0_5) < Q_TEST_TOLERANCE) &&
+                   (Q_ABS(Q_CREAL(reg->amplitudes[0]) - inv_s2) < Q_TEST_TOLERANCE) &&
+                   (Q_ABS(Q_CREAL(reg->amplitudes[reg->dim - 1]) - inv_s2) < Q_TEST_TOLERANCE);
+
+    if (!state_ok) {
+        printf("\nFAILURE: Pre-measurement GHZ state verification failed!\n");
+    }
 
     printf("3. Measuring all qubits...\n");
     int first_measure = measure(reg, 0);
     int correlated = 1;
 
-    // We just print a summary line unless it's small
     char *result_str = malloc((size_t)n_qubits + 1);
-    if(result_str) {
+    if (result_str) {
         result_str[0] = (char)('0' + first_measure);
         for (int i = 1; i < n_qubits; i++) {
             int m = measure(reg, i);
@@ -75,23 +83,19 @@ int main(int argc, const char *argv[]) {
         }
         free(result_str);
     } else {
-         // Fallback if malloc fails
         for (int i = 1; i < n_qubits; i++) {
             int m = measure(reg, i);
             if (m != first_measure) correlated = 0;
         }
     }
 
-    if (correlated) {
+    if (state_ok && correlated) {
         printf("\nSUCCESS: All qubits collapsed to %d (Perfect Correlation).\n", first_measure);
-        // Additional probabilistic check?
-        // For GHZ, Prob(All-0) = 0.5, Prob(All-1) = 0.5.
-        // But since we measured, we collapsed it.
     } else {
-        printf("\nFAILURE: Qubits are NOT correlated!\n");
+        printf("\nFAILURE: Qubits are NOT correlated or state was invalid!\n");
     }
 
     destroy_register(reg);
     qc2_destroy();
-    return correlated ? 0 : 1;
+    return (state_ok && correlated) ? 0 : 1;
 }

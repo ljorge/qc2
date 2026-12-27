@@ -1,53 +1,41 @@
 #include "../qc2.h"
 
-// Default to 8 qubits. QFT is N^2 deep.
 #define DEFAULT_QUBITS 8
 
-// Helper: Apply QFT on 'n' qubits starting at 'start_idx'
-// (Though typically we apply to whole register)
-void apply_qft(QuantumRegister *reg, int n) {
+static double get_time_sec(void) {
+#if defined(QC2_USE_OPENMP)
+    return omp_get_wtime();
+#elif defined(TIME_UTC)
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
+
+static void apply_qft(QuantumRegister *reg, int n) {
     for (int i = 0; i < n; i++) {
-        // H on qubit i
         q_hadamard(reg, i);
-
-        // Controlled Phase Rotations from j > i
-        // R_k where k = j - i + 1
-        // R_k adds phase e^(i * 2pi / 2^k) if both 1.
-        // In our library, `q_cp(control, target, theta)` adds phase theta/2 to 11?
-        // Wait, standard CP(theta) adds phase e^(i theta) to |11>.
-        // We need phase 2*pi / 2^k = pi / 2^(k-1).
-
         for (int j = i + 1; j < n; j++) {
             int k = j - i + 1;
             qfloat angle = Q_PI / (qfloat)(1 << (k - 1));
-            // e.g. k=2 (j=i+1): angle = PI/2.
-
-            // Note: Standard QFT diagrams often have Control on j, Target on i, or vice versa.
-            // CP is symmetric.
             q_cp(reg, j, i, angle);
         }
     }
-
-    // Swap qubits to reverse order (standard QFT output is bit-reversed)
-    // We'll skip the SWAP for now if we just want to verify QFT^-1 * QFT = I
-    // IF we apply QFT^-1 also with skipped swaps?
-    // Actually, let's do the swaps to be "Textbook QFT".
     for (int i = 0; i < n / 2; i++) {
         q_swap(reg, i, n - 1 - i);
     }
 }
 
-void apply_inverse_qft(QuantumRegister *reg, int n) {
-    // Reverse Swaps
+static void apply_inverse_qft(QuantumRegister *reg, int n) {
     for (int i = 0; i < n / 2; i++) {
         q_swap(reg, i, n - 1 - i);
     }
-
-    // Reverse Gates in Reverse Order
     for (int i = n - 1; i >= 0; i--) {
         for (int j = n - 1; j > i; j--) {
             int k = j - i + 1;
-            qfloat angle = -Q_PI / (qfloat)(1 << (k - 1)); // Negative angle
+            qfloat angle = -Q_PI / (qfloat)(1 << (k - 1));
             q_cp(reg, j, i, angle);
         }
         q_hadamard(reg, i);
@@ -66,65 +54,92 @@ int main(int argc, const char *argv[]) {
         if (n_qubits < 2) n_qubits = 2;
     }
 
-    printf("QFT Identity Test (QFT^-1 * QFT) for %d qubits\n", n_qubits);
+    printf("QFT Verification Test for %d qubits\n", n_qubits);
 
     QuantumRegister *reg = create_register(n_qubits);
-
-    // 1. Prepare a random state or a specific superposition
-    // Let's create a superposition to ensure we aren't just testing |00..0>
-    printf("1. initializing: H on all qubits...\n");
-    for (int i = 0; i < n_qubits; i++) {
-        q_hadamard(reg, i);
-    }
-    // And maybe some random phases? T gate on even qubits
-    for (int i = 0; i < n_qubits; i+=2) {
-        q_t_gate(reg, i);
+    if (!reg) {
+        fprintf(stderr, "Failed to allocate register.\n");
+        qc2_destroy();
+        return 1;
     }
 
-    // Snapshot: We can't easily snapshot full state without copying.
-    // But since this is a simulation, we trust valid math.
-    // We could measure probability of |0> vs |1>?
-    // Instead, let's trust that if we get back to initial, it works.
-    // Wait, testing "Identity" on a known state is better.
-    // Let's settle for: Start |0>, Apply X to Q0. State |100...0> (index 1).
-    // Apply QFT -> Fourier Basis.
-    // Apply InvQFT -> Should assume |100...0>.
-    // Measure -> Should be 100...0 with prob 1.
+    int *expected = malloc((size_t)n_qubits * sizeof(int));
+    if (!expected) {
+        fprintf(stderr, "Failed to allocate expected array.\n");
+        destroy_register(reg);
+        qc2_destroy();
+        return 1;
+    }
 
+    int success = 1;
+    double start_time = get_time_sec();
+
+    // Test 1: QFT|0...0> produces uniform superposition 1/sqrt(dim)
     qc2_reset(reg);
-    printf("1. Set Input State: |101...0> (Alternating)\n");
-    // Let's set an alternating pattern: 1010...
-    for(int i=0; i<n_qubits; i+=2) {
+    apply_qft(reg, n_qubits);
+    (void)get_prob_one(reg, 0); // Sync OpenCL host memory if enabled
+    qfloat expected_amp = Q_1_0 / Q_SQRT((qfloat)reg->dim);
+    int test1_ok = 1;
+    for (size_t i = 0; i < reg->dim; i++) {
+        if (Q_ABS(Q_CREAL(reg->amplitudes[i]) - expected_amp) > Q_TEST_TOLERANCE ||
+            Q_ABS(Q_CIMAG(reg->amplitudes[i])) > Q_TEST_TOLERANCE) {
+            test1_ok = 0;
+            break;
+        }
+    }
+    printf("1. QFT|0...0> uniform superposition: %s\n", test1_ok ? "PASS" : "FAIL");
+    if (!test1_ok) success = 0;
+
+    // Test 2: QFT^-1 * QFT on alternating basis state |1010...>
+    qc2_reset(reg);
+    for (int i = 0; i < n_qubits; i += 2) {
         q_pauli_x(reg, i);
     }
-    // Store expected bits
-    int *expected = malloc((size_t)n_qubits * sizeof(int));
-    for(int i=0; i<n_qubits; i++) expected[i] = (i % 2 == 0) ? 1 : 0;
-
-    clock_t start_time = clock();
-
-    printf("2. Applying QFT...\n");
+    for (int i = 0; i < n_qubits; i++) {
+        expected[i] = (i % 2 == 0) ? 1 : 0;
+    }
+    QuantumRegister *snap_basis = q_copy(reg);
     apply_qft(reg, n_qubits);
-
-    printf("3. Applying Inverse QFT...\n");
     apply_inverse_qft(reg, n_qubits);
-
-    clock_t end_comp = clock();
-    double comp_time = (double)(end_comp - start_time) / CLOCKS_PER_SEC;
-    printf("Transformations took: %.4f seconds\n", comp_time);
-
-    // 4. Measure
-    printf("4. Measurement...\n");
-    int success = 1;
-    printf("Result:   ");
-    for(int i=0; i<n_qubits; i++) {
+    int test2_ok = 1;
+    if (snap_basis) {
+        qfloat fid = q_fidelity(reg, snap_basis);
+        if (fid < Q_1_0 - Q_TEST_TOLERANCE) test2_ok = 0;
+        printf("2. QFT^-1 * QFT basis fidelity: %.4" Q_FMT "\n", fid);
+        destroy_register(snap_basis);
+    } else {
+        test2_ok = 0;
+    }
+    printf("   Result:   ");
+    for (int i = 0; i < n_qubits; i++) {
         int m = measure(reg, i);
         printf("%d", m);
-        if (m != expected[i]) success = 0;
+        if (m != expected[i]) test2_ok = 0;
     }
-    printf("\nExpected: ");
-    for(int i=0; i<n_qubits; i++) printf("%d", expected[i]);
-    printf("\n");
+    printf("\n   Expected: ");
+    for (int i = 0; i < n_qubits; i++) printf("%d", expected[i]);
+    printf(" -> %s\n", test2_ok ? "PASS" : "FAIL");
+    if (!test2_ok) success = 0;
+
+    // Test 3: QFT^-1 * QFT on superposed + phased state
+    qc2_reset(reg);
+    for (int i = 0; i < n_qubits; i++) q_hadamard(reg, i);
+    for (int i = 0; i < n_qubits; i += 2) q_t_gate(reg, i);
+    QuantumRegister *snap_sup = q_copy(reg);
+    int test3_ok = 0;
+    if (snap_sup) {
+        apply_qft(reg, n_qubits);
+        apply_inverse_qft(reg, n_qubits);
+        qfloat fid = q_fidelity(reg, snap_sup);
+        test3_ok = (fid > Q_1_0 - Q_TEST_TOLERANCE);
+        printf("3. QFT^-1 * QFT superposed+phased fidelity: %.4" Q_FMT " -> %s\n",
+               fid, test3_ok ? "PASS" : "FAIL");
+        destroy_register(snap_sup);
+    }
+    if (!test3_ok) success = 0;
+
+    double end_time = get_time_sec();
+    printf("Transformations took: %.4f seconds\n", end_time - start_time);
 
     if (success) {
         printf("\nSUCCESS: QFT^-1 * QFT = Identity.\n");

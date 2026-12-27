@@ -4,7 +4,13 @@ CC = $(COMPILER)
 
 # Command Definitions
 PYTHON ?= python3
-AR ?= ar
+ifeq ($(origin AR), default)
+    ifeq ($(COMPILER),clang)
+        AR = llvm-ar
+    else
+        AR = ar
+    endif
+endif
 RM ?= rm -f
 RMR ?= rm -rf
 MKDIR ?= mkdir -p
@@ -175,7 +181,7 @@ clean:
 	$(RM) *.o *.a tests/bin/*
 	$(RMR) doc html
 	$(RM) *.gcno *.gcda *.gcov coverage.info
-	$(RMR) coverage_report qc2_kernel_cache.bin
+	$(RMR) coverage_report qc2_kernel_cache*.bin
 	$(RM) centroids.bin train_samples.bin test_samples.bin curated.tar.gz*
 	$(RMR) temp_dataset
 

@@ -34,23 +34,23 @@ This project is a derivative work created and modified using **Antigravity/Gemin
 
 ## Initialization & Cleanup
 
-**Crucial:** You must call `qc_init()` before using any other function. This sets up the random number generator and allocates high-performance lookup tables.
+**Crucial:** You must call `qc2_init()` before using any other function. This sets up the random number generator and allocates high-performance lookup tables.
 
-At the end of your program, call `qc_destroy()` to free allocated memory.
+At the end of your program, call `qc2_destroy()` to free allocated memory.
 
 ```c
 int main() {
-    if (!qc_init()) {
+    if (!qc2_init()) {
         fprintf(stderr, "Initialization failed\n");
         return 1;
     }
 
-    // Optional: Reset seed for reproducibility (qc_init calls this with time(NULL) by default)
-    qc_seed(12345);
+    // Optional: Reset seed for reproducibility (qc2_init calls this with time(NULL) by default)
+    qc2_seed(12345);
 
     // ... code ...
 
-    qc_destroy();
+    qc2_destroy();
     return 0;
 }
 ```
@@ -69,7 +69,7 @@ QuantumRegister *reg = create_register(2);
 By default, the library seeds the random number generator using the current time. For reproducible results (debugging), you can manually set the seed:
 
 ```c
-qc_seed(42); // Seed with a fixed value
+qc2_seed(42); // Seed with a fixed value
 QuantumRegister *reg = create_register(2);
 ```
 
@@ -100,6 +100,8 @@ All gates operate on the register and take the target qubit index(es) as argumen
 | `q_u2(reg, qubit, phi, lambda)` | U2 gate | `q_u2(reg, 0, 0.0, 1.57);` |
 | `q_p(reg, qubit)` | Phase gate (P) | `q_p(reg, 0);` |
 | `q_p_dagger(reg, qubit)` | Phase dagger (P†) | `q_p_dagger(reg, 0);` |
+| `q_hadamard_row(reg, first_qubit, num_qubits)` | Hadamard on a contiguous range of qubits | `q_hadamard_row(reg, 0, 2);` |
+| `q_walsh(reg)` | Walsh-Hadamard transform (H on all qubits) | `q_walsh(reg);` |
 
 ### Two-Qubit Gates
 
@@ -155,7 +157,7 @@ All gates operate on the register and take the target qubit index(es) as argumen
 
 ### Aliases (Lowercase)
 
-For compatibility, lowercase aliases are provided:
+For compatibility, lowercase macro aliases are provided (`q_p`, `q_cz_equiv`, and `q_toffoli` are provided as wrapper functions):
 
 ```c
 #define q_i               q_identity
@@ -163,9 +165,6 @@ For compatibility, lowercase aliases are provided:
 #define q_cswap           q_fredkin
 #define q_sqrt_cx         q_sqrt_cnot
 #define q_toffoli_gate    q_toffoli
-#define q_p               q_phase
-#define q_cz_equiv        q_cz
-#define q_toffoli         q_ccnot
 ```
 
 ### Precision-Abstracted Constants
@@ -189,6 +188,8 @@ To ensure cross-precision compatibility, use the `Q_*` macros for all mathematic
 ---
 
 ## Gate Matrices
+
+> **Bit-ordering convention:** Internally, state vector indices are little-endian (`bit k = 1 << k`). The 2- and 3-qubit matrices below are written in standard textbook order `|arg1, arg2⟩` (and `|c1, c2, target⟩` for 3-qubit gates), where the first argument is the most significant bit of the matrix basis index.
 
 ### Single-Qubit Gate Matrices
 
@@ -279,8 +280,8 @@ To ensure cross-precision compatibility, use the `Q_*` macros for all mathematic
 #### Square-root Z (√Z)
 
 ```text
-│ 1      0    │
-│ 0  e^(iπ/4) │
+│ 1  0 │
+│ 0  i │
 ```
 
 #### U1 Gate
@@ -490,7 +491,7 @@ To ensure cross-precision compatibility, use the `Q_*` macros for all mathematic
 │ 0  0  0  0  0  0  1  0 │
 ```
 
-Intercambia los estados |111⟩ y |110⟩
+Swaps the states |110⟩ and |111⟩.
 
 #### Fredkin (CSWAP)
 
@@ -505,7 +506,7 @@ Intercambia los estados |111⟩ y |110⟩
 │ 0  0  0  0  0  0  0  1 │
 ```
 
-Intercambia los qubits objetivo cuando el control es 1
+Swaps the target qubits when the control qubit is |1⟩.
 
 #### CCH (Controlled-Controlled-Hadamard)
 
@@ -533,7 +534,7 @@ Intercambia los qubits objetivo cuando el control es 1
 │ 0  0  0  0  0  0  0 -1 │
 ```
 
-Aplica fase -1 al estado |111⟩
+Applies phase -1 to the |111⟩ state.
 
 #### CCP (Controlled-Controlled-Phase)
 
@@ -548,7 +549,7 @@ Aplica fase -1 al estado |111⟩
 │ 0  0  0  0  0  0  0 e^(iθ) │
 ```
 
-Aplica fase e^(iθ) al estado |111⟩
+Applies phase e^(iθ) to the |111⟩ state.
 
 ---
 
@@ -559,7 +560,7 @@ Measuring a qubit collapses the state vector of the entire register based on the
 **Getting probabilities (without collapsing):**
 
 ```c
-float p1 = get_prob_one(reg, 0);
+qfloat p1 = get_prob_one(reg, 0);
 ```
 
 **Measuring (collapses state):**
@@ -576,9 +577,9 @@ int result = measure(reg, 0); // Returns 0 or 1
 
 The library supports seamless switching between precisions via compile-time constants:
 
-- **`QC_USE_FLOAT`**: Standard `float` (fastest, lower precision).
-- **`QC_USE_DOUBLE`**: Standard `double` (balanced).
-- **`QC_USE_LONG_DOUBLE`**: Extended precision `long double` (highest accuracy).
+- **`QC2_USE_FLOAT`**: Standard `float` (fastest, lower precision).
+- **`QC2_USE_DOUBLE`**: Standard `double` (balanced).
+- **`QC2_USE_LONG_DOUBLE`**: Extended precision `long double` (highest accuracy).
 
 ### Optimizations
 
@@ -618,13 +619,13 @@ You can pass these variables to `make` to configure the build:
 | :----------------- | :------- | :------------------------------------------------------------ |
 | `COMPILER`         | `gcc`    | C Compiler to use (`gcc` or `clang`).                         |
 | `PRECISION`        | `DOUBLE` | Floating point precision: `FLOAT`, `DOUBLE`, `LONG_DOUBLE`.   |
-| `OPENMP`           | `0`      | Enable OpenMP parallelization (`1` or `0`).                   |
-| `OPENCL`           | `1`      | Enable OpenCL acceleration (`1` or `0`).                      |
-| `OPENCL_VERSION`   | `120`    | OpenCL target version (e.g. `120` for 1.2).                   |
+| `OPENMP`           | `1`      | Enable OpenMP parallelization (`1` or `0`).                   |
+| `OPENCL`           | `0`      | Enable OpenCL acceleration (`1` or `0`).                      |
+| `OPENCL_VERSION`   | `200`    | OpenCL target version (e.g. `120` for 1.2, `200` for 2.0).    |
 | `ALIGNED_MEMORY`   | `1`      | Enable aligned memory allocation (`1` or `0`).                |
-| `USE_TRIG_TABLES`  | `0`      | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
+| `USE_TRIG_TABLES`  | `1`      | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
 | `DEBUG`            | `0`      | Enable debug symbols and disable optimizations (`1` or `0`).  |
-| `U3_TEST_STEP_DEG` | `15`     | Step size (degrees) for U3 sweep test.                        |
+| `U3_TEST_STEP_DEG` | `10`     | Step size (degrees) for U3 sweep test.                        |
 
 > [!NOTE]
 > **OpenCL Restrictions:**
@@ -649,10 +650,10 @@ make test PRECISION=LONG_DOUBLE U3_TEST_STEP_DEG=1
 
 ```c
 #include <stdio.h>
-#include "qc.h"
+#include "qc2.h"
 
 int main() {
-    qc_init();
+    qc2_init();
 
     // 1. Create Register (State |00>)
     QuantumRegister *reg = create_register(2);
@@ -670,7 +671,7 @@ int main() {
     printf("Result: %d%d\n", m0, m1); // Always 00 or 11
 
     destroy_register(reg);
-    qc_destroy();
+    qc2_destroy();
     return 0;
 }
 ```

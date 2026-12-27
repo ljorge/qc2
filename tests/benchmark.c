@@ -1,8 +1,16 @@
 #include "../qc2.h"
 
-// Simple timer
-double get_time_sec(void) {
+// Simple wall-clock timer
+static double get_time_sec(void) {
+#if defined(QC2_USE_OPENMP)
+    return omp_get_wtime();
+#elif defined(TIME_UTC)
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
     return (double)clock() / CLOCKS_PER_SEC;
+#endif
 }
 
 int main(int argc, char **argv) {
@@ -47,6 +55,7 @@ int main(int argc, char **argv) {
     double t_init = get_time_sec() - t0;
     if (!reg) {
         fprintf(stderr, "Failed to allocate memory.\n");
+        qc2_destroy();
         return 1;
     }
     printf("Done (%.4fs)\n", t_init);
@@ -71,7 +80,7 @@ int main(int argc, char **argv) {
 
     // 3. Some rotations (N gates)
     for (int i = 0; i < n_qubits; i++) {
-        q_rx(reg, i, 0.5f);
+        q_rx(reg, i, Q_0_5);
     }
 
     // Force synchronization if on GPU to include transfer time/execution completion
@@ -86,9 +95,14 @@ int main(int argc, char **argv) {
     printf("----------------------------------------\n");
     printf("Total Gates: %d\n", total_gates);
     printf("Execution Time: %.4f seconds\n", t_run);
-    printf("Throughput: %.2f gates/sec\n", (double)total_gates / t_run);
+    if (t_run > 0.0) {
+        printf("Throughput: %.2f gates/sec\n", (double)total_gates / t_run);
+    } else {
+        printf("Throughput: N/A (elapsed time too small)\n");
+    }
     printf("========================================\n");
 
+    destroy_register(reg);
     qc2_destroy();
     return 0;
 }
