@@ -650,6 +650,7 @@ static void test_controlled_gates_new(void) {
     qc2_crz(r_ref, 0, 1, QC2_PI_HALF);
     assert_true(QC2_ABS(qc2_fidelity(r, r_ref) - QC2_1_0) < QC2_TEST_TOLERANCE,
                 "CU(0,0,PI/2,-PI/4) matches CRZ(PI/2) fidelity == 1.0");
+    qc2_sync_host(r_ref);
     assert_amp(r, 1, r_ref->amplitudes[1], "CU matches CRZ(PI/2) amp[1]");
     assert_amp(r, 3, r_ref->amplitudes[3], "CU matches CRZ(PI/2) amp[3]");
     assert_true(qc2_cu(r, 0, 0, QC2_0_0, QC2_0_0, QC2_0_0, QC2_0_0) == 0, "qc2_cu(0, 0) == 0");
