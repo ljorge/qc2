@@ -53,6 +53,7 @@ USE_TRIG_TABLES ?= 0
 U3_TEST_STEP_DEG ?= 10
 DEBUG ?= 0
 PORTABLE ?= 0
+LTO ?= 1
 SANITIZE ?= 0
 TSAN ?= 0
 
@@ -107,7 +108,10 @@ ifeq ($(DEBUG),1)
     CFLAGS += -O0 -g -DQC2_DEBUG
 else
     # Release Mode: Max optimizations
-    CFLAGS += -O3 -flto
+    CFLAGS += -O3
+    ifeq ($(LTO),1)
+        CFLAGS += -flto
+    endif
     ifneq ($(PORTABLE),1)
         CFLAGS += -march=native
     endif
