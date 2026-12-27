@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 
 $precisions = @('FLOAT', 'DOUBLE', 'LONG_DOUBLE')
 $openmpVals = @('OFF', 'ON')

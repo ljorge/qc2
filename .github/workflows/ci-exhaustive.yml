@@ -99,9 +99,12 @@ jobs:
       - name: Run exhaustive MSVC shard
         shell: pwsh
         run: |
-          $argsList = @('-BuildType', '${{ matrix.build_type }}', '-U3Step', '${{ inputs.u3_step || '45' }}')
-          if ('${{ inputs.fail_fast }}' -eq 'true') { $argsList += '-FailFast' }
-          & ./scripts/ci_run_msvc_matrix.ps1 @argsList
+          $params = @{
+            BuildType = '${{ matrix.build_type }}'
+            U3Step    = '${{ inputs.u3_step || '45' }}'
+          }
+          if ('${{ inputs.fail_fast }}' -eq 'true') { $params['FailFast'] = $true }
+          & ./scripts/ci_run_msvc_matrix.ps1 @params
 
   # 4 jobs = 240 combinations (60 + 60 + 60 + 60)
   windows-msys2-exhaustive:
