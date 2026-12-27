@@ -145,6 +145,8 @@ The project uses **Doxygen** to generate API documentation.
 | `qc2.h` | Public API declarations (C11 & C++17 compatible), type definitions, constants, ABI checks |
 | `qc2_config.h` | Auto-generated build configuration header (gitignored) enforcing ABI match |
 | `qc2_internal.h` | Internal function declarations, OpenCL interfaces |
+| `qc2.pc.in` | `pkg-config` template generating `qc2.pc` for `make install` / CMake install |
+| `tests/data/` | QML binary datasets (`train_samples.bin`, `test_samples.bin`) |
 | `qc2_core.c` | Register management, initialization, measurement, utilities |
 | `qc2_gates.c` | Gate implementations (single, multi-qubit) |
 | `qc2_opencl.c` | OpenCL kernels and GPU acceleration |

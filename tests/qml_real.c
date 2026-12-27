@@ -196,14 +196,14 @@ int main(void) {
         return 1;
     }
 
-    if (!load_training_set("train_samples.bin")) {
+    if (!load_training_set("tests/data/train_samples.bin")) {
         fprintf(stderr, "Failed to load training set. Run preprocess_qml.py first.\n");
         qc2_destroy();
         return 1;
     }
 
     int num_samples = 0;
-    TestSample *samples = load_test_samples("test_samples.bin", &num_samples);
+    TestSample *samples = load_test_samples("tests/data/test_samples.bin", &num_samples);
     if (!samples) {
         fprintf(stderr, "Failed to load test samples.\n");
         free(train_data);

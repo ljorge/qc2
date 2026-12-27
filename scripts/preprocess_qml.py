@@ -11,8 +11,9 @@ import io
 DATASET_BASE_URL = "https://github.com/sueiras/handwritting_characters_database/raw/master/"
 PARTS = ["curated.tar.gz.01", "curated.tar.gz.02"]
 TEMP_DIR = "temp_dataset"
-CENTROIDS_FILE = "centroids.bin"
-TEST_SAMPLES_FILE = "test_samples.bin"
+DATA_DIR = os.path.join("tests", "data")
+CENTROIDS_FILE = os.path.join(DATA_DIR, "centroids.bin")
+TEST_SAMPLES_FILE = os.path.join(DATA_DIR, "test_samples.bin")
 IMG_WIDTH = 4
 IMG_HEIGHT = 5
 NUM_FEATURES = IMG_WIDTH * IMG_HEIGHT
@@ -218,7 +219,8 @@ def main():
 
     # Write Full Training Set
     # Format: NumSamples (int), [ClassID (int), Vector (20 floats)]...
-    TRAIN_FILE = "train_samples.bin"
+    os.makedirs(DATA_DIR, exist_ok=True)
+    TRAIN_FILE = os.path.join(DATA_DIR, "train_samples.bin")
     with open(TRAIN_FILE, "wb") as f:
         # Write total count
         f.write(np.array([len(all_train_samples)], dtype=np.int32).tobytes())

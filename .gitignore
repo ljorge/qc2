@@ -17,10 +17,15 @@ bell_state
 
 # Libraries
 *.a
+*.so
+*.so.*
+*.dylib
+*.dll
 
-# Generated build config
+# Generated build config & pkg-config
 qc2_config.h
 qc2_config.h.tmp
+qc2.pc
 
 # CMake build dirs
 build/
@@ -42,6 +47,8 @@ qc_kernel_cache.bin
 qc2_kernel_cache*.bin
 
 # QML Datasets
+tests/data/centroids.bin
+tests/data/test_samples.bin
 centroids.bin
 test_samples.bin
 curated.tar.gz*

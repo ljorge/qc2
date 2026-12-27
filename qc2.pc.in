@@ -1,0 +1,11 @@
+prefix=@QC2_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@QC2_PC_LIBDIR@
+includedir=@QC2_PC_INCLUDEDIR@
+
+Name: qc2
+Description: High-performance, precision-agnostic quantum computing simulation library
+Version: @QC2_PC_VERSION@
+Libs: -L${libdir} -lqc2
+Libs.private: @QC2_PC_LIBS_PRIVATE@
+Cflags: -I${includedir}

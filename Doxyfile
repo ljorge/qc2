@@ -5,8 +5,8 @@ PROJECT_NUMBER         = "2.0"
 PROJECT_BRIEF          = "Quantum Computing Simulation Library"
 
 OUTPUT_DIRECTORY       = doc
-INPUT                  = .
-RECURSIVE              = YES
+INPUT                  = qc2.h qc2_internal.h qc2_core.c qc2_gates.c qc2_opencl.c
+RECURSIVE              = NO
 FILE_PATTERNS          = *.c *.h
 
 # Extraction settings
@@ -15,7 +15,6 @@ EXTRACT_PRIVATE        = YES
 EXTRACT_STATIC         = YES
 EXTRACT_LOCAL_CLASSES  = YES
 
-# C-specific optimizations
 # C-specific optimizations
 OPTIMIZE_OUTPUT_FOR_C  = YES
 

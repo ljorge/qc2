@@ -645,6 +645,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 
+# Build shared library (libqc2.so) and install with pkg-config (qc2.pc)
+make shared
+sudo make install PREFIX=/usr/local
+# Uninstall later:
+sudo make uninstall PREFIX=/usr/local
+
 # Standard Test Run
 make test
 

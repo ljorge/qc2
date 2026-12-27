@@ -6,6 +6,7 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 include(CheckCCompilerFlag)
+include(GNUInstallDirs)
 
 # Options
 set(QC2_PRECISION "DOUBLE" CACHE STRING "Floating-point precision: FLOAT, DOUBLE, LONG_DOUBLE")
@@ -18,6 +19,11 @@ option(QC2_USE_TRIG_TABLES "Use linearly interpolated trig lookup tables" OFF)
 option(QC2_PORTABLE "Omit -march=native for portable binaries" OFF)
 set(QC2_U3_TEST_STEP_DEG "10" CACHE STRING "Step size (degrees) for U3 sweep test")
 option(QC2_BUILD_TESTS "Build QC2 test suite" ON)
+if(WIN32)
+    option(QC2_BUILD_SHARED "Build shared library (libqc2.so)" OFF)
+else()
+    option(QC2_BUILD_SHARED "Build shared library (libqc2.so)" ON)
+endif()
 
 if(QC2_PRECISION STREQUAL "FLOAT")
     set(QC2_CONFIG_PRECISION_FLOAT 1)
@@ -91,10 +97,12 @@ add_library(qc2 STATIC
     qc2_gates.c
     qc2_opencl.c
 )
+add_library(qc2::qc2 ALIAS qc2)
 
 target_include_directories(qc2 PUBLIC
-    "${CMAKE_CURRENT_BINARY_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}"
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
 target_compile_definitions(qc2 PUBLIC
@@ -164,6 +172,99 @@ if(QC2_OPENCL)
     target_compile_definitions(qc2 PUBLIC QC2_USE_OPENCL CL_TARGET_OPENCL_VERSION=${QC2_OPENCL_VERSION})
 endif()
 
+set(QC2_INSTALL_TARGETS qc2)
+set(QC2_PC_LIBS_PRIVATE "")
+if(NOT MSVC AND MATH_LIB)
+    string(APPEND QC2_PC_LIBS_PRIVATE " -lm")
+endif()
+if(QC2_OPENMP AND OpenMP_C_FOUND)
+    string(APPEND QC2_PC_LIBS_PRIVATE " ${OpenMP_C_FLAGS}")
+endif()
+if(QC2_OPENCL)
+    string(APPEND QC2_PC_LIBS_PRIVATE " -lOpenCL")
+endif()
+string(STRIP "${QC2_PC_LIBS_PRIVATE}" QC2_PC_LIBS_PRIVATE)
+
+if(QC2_BUILD_SHARED)
+    add_library(qc2_shared SHARED
+        qc2_core.c
+        qc2_gates.c
+        qc2_opencl.c
+    )
+    add_library(qc2::qc2_shared ALIAS qc2_shared)
+    set_target_properties(qc2_shared PROPERTIES
+        OUTPUT_NAME qc2
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR}
+    )
+    target_include_directories(qc2_shared PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    target_compile_definitions(qc2_shared PUBLIC
+        ${QC2_PRECISION_DEF}
+        QC2_U3_TEST_STEP_DEG=${QC2_U3_TEST_STEP_DEG}
+    )
+    if(NOT QC2_ALIGNED_MEMORY)
+        target_compile_definitions(qc2_shared PUBLIC QC2_NO_ALIGNED_MEMORY)
+    endif()
+    if(QC2_USE_TRIG_TABLES)
+        target_compile_definitions(qc2_shared PUBLIC QC2_USE_TRIG_TABLES)
+    endif()
+    if(MSVC)
+        target_compile_definitions(qc2_shared PRIVATE _CRT_SECURE_NO_WARNINGS QC2_COMPILER_NAME=\"msvc\")
+        target_compile_options(qc2_shared PRIVATE /W4)
+    else()
+        target_compile_definitions(qc2_shared PRIVATE QC2_COMPILER_NAME=\"${CMAKE_C_COMPILER_ID}\")
+        target_compile_options(qc2_shared PRIVATE -Wall -Wextra -pedantic -Wshadow -Wconversion -Wunreachable-code)
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            target_compile_definitions(qc2_shared PUBLIC QC2_DEBUG)
+        elseif(NOT QC2_PORTABLE)
+            target_compile_options(qc2_shared PRIVATE -march=native)
+        endif()
+        if(MATH_LIB)
+            target_link_libraries(qc2_shared PUBLIC ${MATH_LIB})
+        endif()
+        if(QC2_OPENMP AND OpenMP_C_FOUND)
+            target_link_libraries(qc2_shared PUBLIC OpenMP::OpenMP_C)
+            target_compile_definitions(qc2_shared PUBLIC QC2_USE_OPENMP)
+        endif()
+    endif()
+    if(QC2_OPENCL)
+        target_link_libraries(qc2_shared PUBLIC OpenCL::OpenCL)
+        target_compile_definitions(qc2_shared PUBLIC QC2_USE_OPENCL CL_TARGET_OPENCL_VERSION=${QC2_OPENCL_VERSION})
+    endif()
+    list(APPEND QC2_INSTALL_TARGETS qc2_shared)
+endif()
+
+set(QC2_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+set(QC2_PC_LIBDIR "${CMAKE_INSTALL_FULL_LIBDIR}")
+set(QC2_PC_INCLUDEDIR "${CMAKE_INSTALL_FULL_INCLUDEDIR}")
+set(QC2_PC_VERSION "${PROJECT_VERSION}")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/qc2.pc.in" "${CMAKE_CURRENT_BINARY_DIR}/qc2.pc" @ONLY)
+
+install(TARGETS ${QC2_INSTALL_TARGETS}
+    EXPORT qc2Targets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+)
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/qc2.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/qc2_config.h"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/qc2.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+)
+install(EXPORT qc2Targets
+    FILE qc2Targets.cmake
+    NAMESPACE qc2::
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/qc2"
+)
+
 if(QC2_BUILD_TESTS)
     enable_testing()
     find_package(Threads REQUIRED)
@@ -200,8 +301,8 @@ if(QC2_BUILD_TESTS)
     add_test(NAME thread_safety COMMAND thread_safety)
     add_test(NAME cpp_compat COMMAND cpp_compat)
 
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/train_samples.bin" AND
-       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_samples.bin")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/train_samples.bin" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/test_samples.bin")
         add_test(NAME qml_real COMMAND qml_real
                  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()

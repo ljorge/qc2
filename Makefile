@@ -120,15 +120,81 @@ endif
 
 # Object Files
 QC2_OBJS = qc2_core.o qc2_gates.o qc2_opencl.o
+QC2_PIC_OBJS = qc2_core.pic.o qc2_gates.pic.o qc2_opencl.pic.o
 
-# Linking Variables
+# Linking & Install Variables
+QC2_VERSION = 2.0.0
+QC2_SOVERSION = 2
 LIB_NAME = qc2
 LIB_STATIC = lib$(LIB_NAME).a
+LIB_SHARED = lib$(LIB_NAME).so
+LIB_SHARED_SONAME = lib$(LIB_NAME).so.$(QC2_SOVERSION)
+LIB_SHARED_FULL = lib$(LIB_NAME).so.$(QC2_VERSION)
+LIB_PC = $(LIB_NAME).pc
+PREFIX ?= /usr/local
+INCLUDEDIR ?= $(PREFIX)/include
+LIBDIR ?= $(PREFIX)/lib
+PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
 
 # Targets
-.PHONY: all clean distclean test test-cpp benchmark doc serve cppcheck coverage sanitize sanitize-asan sanitize-tsan qc2_config_force
+.PHONY: all shared install uninstall clean distclean test test-cpp benchmark doc serve cppcheck coverage sanitize sanitize-asan sanitize-tsan qc2_config_force
 
 all: $(LIB_STATIC)
+
+ifeq ($(OS),Windows_NT)
+shared:
+	@$(ECHO) "Shared library build via Makefile is only configured for Unix; use CMake on Windows."
+else
+shared: $(LIB_SHARED)
+endif
+
+$(LIB_SHARED_FULL): $(QC2_PIC_OBJS)
+	$(CC) -shared -Wl,-soname,$(LIB_SHARED_SONAME) $(filter -flto -fsanitize=%,$(CFLAGS)) $^ -o $@ $(LDFLAGS)
+
+$(LIB_SHARED_SONAME): $(LIB_SHARED_FULL)
+	ln -sf $(LIB_SHARED_FULL) $@
+
+$(LIB_SHARED): $(LIB_SHARED_SONAME)
+	ln -sf $(LIB_SHARED_SONAME) $@
+
+qc2_core.pic.o: qc2_core.c qc2.h qc2_internal.h qc2_config.h
+	$(CC) $(CFLAGS) -fPIC -c qc2_core.c -o $@
+
+qc2_gates.pic.o: qc2_gates.c qc2.h qc2_internal.h qc2_config.h
+	$(CC) $(CFLAGS) -fPIC -c qc2_gates.c -o $@
+
+qc2_opencl.pic.o: qc2_opencl.c qc2.h qc2_internal.h qc2_config.h
+	$(CC) $(CFLAGS) -fPIC -c qc2_opencl.c -o $@
+
+$(LIB_PC): qc2.pc.in qc2_config_force
+	@sed -e 's|@QC2_PC_PREFIX@|$(PREFIX)|g' \
+	     -e 's|@QC2_PC_LIBDIR@|$${exec_prefix}/lib|g' \
+	     -e 's|@QC2_PC_INCLUDEDIR@|$${prefix}/include|g' \
+	     -e 's|@QC2_PC_VERSION@|$(QC2_VERSION)|g' \
+	     -e 's|@QC2_PC_LIBS_PRIVATE@|$(LDFLAGS)|g' \
+	     qc2.pc.in > $@.tmp
+	@mv $@.tmp $@
+
+ifeq ($(OS),Windows_NT)
+install: $(LIB_STATIC) $(LIB_PC)
+else
+install: $(LIB_STATIC) $(LIB_SHARED) $(LIB_PC)
+endif
+	install -d "$(DESTDIR)$(INCLUDEDIR)" "$(DESTDIR)$(LIBDIR)" "$(DESTDIR)$(PKGCONFIGDIR)"
+	install -m 644 qc2.h qc2_config.h "$(DESTDIR)$(INCLUDEDIR)/"
+	install -m 644 $(LIB_STATIC) "$(DESTDIR)$(LIBDIR)/"
+ifneq ($(OS),Windows_NT)
+	install -m 755 $(LIB_SHARED_FULL) "$(DESTDIR)$(LIBDIR)/"
+	ln -sf $(LIB_SHARED_FULL) "$(DESTDIR)$(LIBDIR)/$(LIB_SHARED_SONAME)"
+	ln -sf $(LIB_SHARED_SONAME) "$(DESTDIR)$(LIBDIR)/$(LIB_SHARED)"
+endif
+	install -m 644 $(LIB_PC) "$(DESTDIR)$(PKGCONFIGDIR)/"
+
+uninstall:
+	$(RM) "$(DESTDIR)$(INCLUDEDIR)/qc2.h" "$(DESTDIR)$(INCLUDEDIR)/qc2_config.h"
+	$(RM) "$(DESTDIR)$(LIBDIR)/$(LIB_STATIC)"
+	$(RM) "$(DESTDIR)$(LIBDIR)/$(LIB_SHARED)" "$(DESTDIR)$(LIBDIR)/$(LIB_SHARED_SONAME)" "$(DESTDIR)$(LIBDIR)/$(LIB_SHARED_FULL)"
+	$(RM) "$(DESTDIR)$(PKGCONFIGDIR)/$(LIB_PC)"
 
 # Generated ABI configuration header (updated only when build config changes)
 qc2_config_force:
@@ -224,11 +290,11 @@ test: tests/bin/test_suite tests/bin/bell_state tests/bin/ghz_state tests/bin/bv
 	@$(ECHO) "***************** ./tests/bin/qml_real ***********************"
 	./tests/bin/qml_real
 
-tests/bin/qml_real: tests/qml_real.c $(LIB_STATIC) | train_samples.bin
+tests/bin/qml_real: tests/qml_real.c $(LIB_STATIC) | tests/data/train_samples.bin tests/data/test_samples.bin
 	@$(MKDIR) tests/bin
 	$(CC) $(CFLAGS) tests/qml_real.c -L. -l$(LIB_NAME) -o tests/bin/qml_real $(LDFLAGS)
 
-train_samples.bin:
+tests/data/train_samples.bin tests/data/test_samples.bin:
 	@$(ECHO) "Downloading/Generating QML Datasets..."
 	$(PYTHON) scripts/preprocess_qml.py
 
@@ -253,14 +319,14 @@ serve: doc
 
 # Cleanup build, doc, coverage, and OpenCL cache artifacts (preserves QML datasets)
 clean:
-	$(RM) *.o *.a tests/bin/* qc2_config.h qc2_config.h.tmp
+	$(RM) *.o *.a *.so *.so.* qc2.pc qc2.pc.tmp tests/bin/* qc2_config.h qc2_config.h.tmp
 	$(RMR) doc html
 	$(RM) *.gcno *.gcda *.gcov coverage.info
 	$(RMR) coverage_report qc2_kernel_cache*.bin
 
 # Full cleanup including downloaded/generated QML datasets
 distclean: clean
-	$(RM) centroids.bin train_samples.bin test_samples.bin curated.tar.gz*
+	$(RM) tests/data/centroids.bin tests/data/train_samples.bin tests/data/test_samples.bin curated.tar.gz*
 	$(RMR) temp_dataset
 
 # AddressSanitizer + UndefinedBehaviorSanitizer
