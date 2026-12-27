@@ -346,7 +346,8 @@ static qc2_float get_prob_bit(const Qc2Register *reg, int target_qubit, int bit_
     {
         qc2_float local_prob = QC2_0_0;
         #pragma omp for nowait
-        for (size_t i = 0; i < reg->dim; i++) {
+        for (long long omp_i = 0; omp_i < (long long)reg->dim; omp_i++) {
+            size_t i = (size_t)omp_i;
             int is_one = (i & bit) != 0;
             if (is_one == bit_val) {
                 qc2_float mag = QC2_CABS(reg->amplitudes[i]);
@@ -392,7 +393,8 @@ int qc2_measure(Qc2Register *reg, int target_qubit) {
         qc2_float local_p0 = QC2_0_0;
         qc2_float local_p1 = QC2_0_0;
         #pragma omp for nowait
-        for (size_t i = 0; i < reg->dim; i++) {
+        for (long long omp_i = 0; omp_i < (long long)reg->dim; omp_i++) {
+            size_t i = (size_t)omp_i;
             qc2_float mag = QC2_CABS(reg->amplitudes[i]);
             qc2_float p = mag * mag;
             if ((i & bit) != 0) local_p1 += p;
@@ -433,7 +435,8 @@ int qc2_measure(Qc2Register *reg, int target_qubit) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < reg->dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)reg->dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         int is_one = (i & bit) != 0;
         if (is_one == result) {
             reg->amplitudes[i] = qc2_cscale(reg->amplitudes[i], norm_factor);
@@ -512,7 +515,8 @@ int qc2_normalize(Qc2Register *reg) {
     {
         qc2_float local_prob = QC2_0_0;
         #pragma omp for nowait
-        for (size_t i = 0; i < reg->dim; i++) {
+        for (long long omp_i = 0; omp_i < (long long)reg->dim; omp_i++) {
+            size_t i = (size_t)omp_i;
             qc2_float mag = QC2_CABS(reg->amplitudes[i]);
             local_prob += mag * mag;
         }
@@ -534,7 +538,8 @@ int qc2_normalize(Qc2Register *reg) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < reg->dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)reg->dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         reg->amplitudes[i] = qc2_cscale(reg->amplitudes[i], inv_sqrt);
     }
 
@@ -562,7 +567,8 @@ qc2_float qc2_fidelity(const Qc2Register *reg1, const Qc2Register *reg2) {
         qc2_float local_re = QC2_0_0;
         qc2_float local_im = QC2_0_0;
         #pragma omp for nowait
-        for (size_t i = 0; i < reg1->dim; i++) {
+        for (long long omp_i = 0; omp_i < (long long)reg1->dim; omp_i++) {
+            size_t i = (size_t)omp_i;
             qc2_float r1 = QC2_CREAL(reg1->amplitudes[i]);
             qc2_float i1 = QC2_CIMAG(reg1->amplitudes[i]);
             qc2_float r2 = QC2_CREAL(reg2->amplitudes[i]);

@@ -13,7 +13,17 @@ endif
 PYTHON ?= python3
 ifeq ($(origin AR), default)
     ifeq ($(COMPILER),clang)
-        AR = llvm-ar
+        ifneq ($(shell command -v llvm-ar 2>/dev/null),)
+            AR = llvm-ar
+        else
+            AR = ar
+        endif
+    else ifneq ($(findstring gcc,$(COMPILER)),)
+        ifneq ($(shell command -v gcc-ar 2>/dev/null),)
+            AR = gcc-ar
+        else
+            AR = ar
+        endif
     else
         AR = ar
     endif

@@ -86,7 +86,8 @@ static int apply_1q_gate(Qc2Register *reg, int target_qubit, qc2_complex u00, qc
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < half_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)half_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         // Insert zero at target_qubit position.
         size_t idx0 = (i & mask_low) | ((i & mask_high) << 1);
         size_t idx1 = idx0 | target_bit;
@@ -172,7 +173,8 @@ static int apply_2q_unitary(Qc2Register *reg, int qubit1, int qubit2,
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < quarter_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)quarter_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1);
         size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1);
 
@@ -249,7 +251,8 @@ static int apply_controlled_gate(Qc2Register *reg, int control, int target, qc2_
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < quarter_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)quarter_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         // We take 'i' (which has N-2 bits) and insert:
         // 1 at 'control' position
         // 0 at 'target' position
@@ -431,7 +434,8 @@ int qc2_swap(Qc2Register *reg, int qubit1, int qubit2) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < quarter_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)quarter_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         // Insert gap at min_q
         size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1);
         // Insert gap at max_q (which is shifted by 1 relative to i if max_q > min_q)
@@ -503,7 +507,8 @@ int qc2_ccnot(Qc2Register *reg, int control1, int control2, int target) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < eighth_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)eighth_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         // Insert gap at q0
         size_t t0 = (i & mask0) | ((i & ~mask0) << 1);
         // Insert gap at q1
@@ -670,7 +675,8 @@ int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < quarter_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)quarter_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1);
         size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1);
 
@@ -806,7 +812,8 @@ int qc2_fredkin(Qc2Register *reg, int control, int target1, int target2) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < eighth_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)eighth_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t0 = (i & mask0) | ((i & ~mask0) << 1);
         size_t t1 = (t0 & mask1) | ((t0 & ~mask1) << 1);
         size_t t2 = (t1 & mask2) | ((t1 & ~mask2) << 1);
@@ -863,7 +870,8 @@ int qc2_cch(Qc2Register *reg, int control1, int control2, int target) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < eighth_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)eighth_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t0 = (i & mask0) | ((i & ~mask0) << 1);
         size_t t1 = (t0 & mask1) | ((t0 & ~mask1) << 1);
         size_t t2 = (t1 & mask2) | ((t1 & ~mask2) << 1);
@@ -917,7 +925,8 @@ int qc2_ccz(Qc2Register *reg, int control1, int control2, int target) {
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < eighth_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)eighth_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t0 = (i & mask0) | ((i & ~mask0) << 1);
         size_t t1 = (t0 & mask1) | ((t0 & ~mask1) << 1);
         size_t t2 = (t1 & mask2) | ((t1 & ~mask2) << 1);
@@ -969,7 +978,8 @@ int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float 
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
-    for (size_t i = 0; i < eighth_dim; i++) {
+    for (long long omp_i = 0; omp_i < (long long)eighth_dim; omp_i++) {
+        size_t i = (size_t)omp_i;
         size_t t0 = (i & mask0) | ((i & ~mask0) << 1);
         size_t t1 = (t0 & mask1) | ((t0 & ~mask1) << 1);
         size_t t2 = (t1 & mask2) | ((t1 & ~mask2) << 1);
