@@ -608,7 +608,7 @@ To generate the API documentation (HTML):
 
 ```bash
 make doc
-# Open doc/html/index.html
+# Open bld/doc/html/index.html
 ```
 
 ### Configuration Variables
@@ -640,10 +640,10 @@ You can pass these variables to `make` to configure the build:
 # Generate test datasets (Required for QML tests)
 python3 scripts/preprocess_qml.py
 
-# Build with CMake (Linux / Windows MSVC / BSD — 64-bit only)
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
+# Build with CMake (Windows MSVC — 64-bit only)
+cmake -S . -B bld -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build bld
+ctest --test-dir bld --output-on-failure
 
 # Build shared library (libqc2.so) and install with pkg-config (qc2.pc)
 make shared

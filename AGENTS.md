@@ -84,7 +84,7 @@ The build system enables aggressive optimizations:
 
 **Platform:** **64-bit only** (enforced at compile time via `_Static_assert`/`static_assert`). Supports Linux (Ubuntu/Debian), Windows (MSVC via CMake, MSYS2 MinGW64/CLANG64), and BSD (FreeBSD/NetBSD/OpenBSD).
 
-**Build Systems:** `Makefile` (GNU Make) and `CMakeLists.txt` (CMake/Ninja/MSVC).
+**Build Systems:** `Makefile` (GNU Make on Linux, BSD, and MSYS2) and `CMakeLists.txt` (CMake/Ninja for Windows MSVC).
 
 ```bash
 # Standard Test Run
@@ -134,7 +134,7 @@ The project uses **Doxygen** to generate API documentation.
 - **Process:**
   1. Header files (`.h`) document public APIs.
   2. Source files (`.c`) document internal implementations.
-  3. `make doc` generates HTML documentation in `doc/html`.
+  3. `make doc` generates HTML documentation in `bld/doc/html`.
 
 ## Code Structure (For AI Reference)
 
@@ -142,14 +142,14 @@ The project uses **Doxygen** to generate API documentation.
 
 | File | Purpose |
 |------|---------|
-| `qc2.h` | Public API declarations (C11 & C++17 compatible), type definitions, constants, ABI checks |
-| `qc2_config.h` | Auto-generated build configuration header (gitignored) enforcing ABI match |
-| `qc2_internal.h` | Internal function declarations, OpenCL interfaces |
-| `qc2.pc.in` | `pkg-config` template generating `qc2.pc` for `make install` / CMake install |
+| `inc/qc2.h` | Public API declarations (C11 & C++17 compatible), type definitions, constants, ABI checks |
+| `bld/qc2_config.h` | Auto-generated build configuration header (gitignored) enforcing ABI match |
+| `inc/qc2_internal.h` | Internal function declarations, OpenCL interfaces |
+| `qc2.pc.in` | `pkg-config` template generating `bld/qc2.pc` for `make install` / CMake install |
 | `tests/data/` | QML binary datasets (`train_samples.bin`, `test_samples.bin`) |
-| `qc2_core.c` | Register management, initialization, measurement, utilities |
-| `qc2_gates.c` | Gate implementations (single, multi-qubit) |
-| `qc2_opencl.c` | OpenCL kernels and GPU acceleration |
+| `src/qc2_core.c` | Register management, initialization, measurement, utilities |
+| `src/qc2_gates.c` | Gate implementations (single, multi-qubit) |
+| `src/qc2_opencl.c` | OpenCL kernels and GPU acceleration |
 
 ### Implementation Patterns
 
@@ -163,9 +163,9 @@ The project uses **Doxygen** to generate API documentation.
 
 ### Adding New Gates
 
-1. Declare in `qc2.h` with Doxygen comments including matrix
-2. Implement in `qc2_gates.c` using `apply_1q_gate()` or `apply_controlled_gate()`
-3. Add OpenCL kernel in `qc2_opencl.c` if GPU support needed
+1. Declare in `inc/qc2.h` with Doxygen comments including matrix
+2. Implement in `src/qc2_gates.c` using `apply_1q_gate()` or `apply_controlled_gate()`
+3. Add OpenCL kernel in `src/qc2_opencl.c` if GPU support needed
 4. Add test in `tests/test_suite.c`
 
 ### Precision Constants

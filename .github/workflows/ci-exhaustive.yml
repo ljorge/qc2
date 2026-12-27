@@ -1,0 +1,287 @@
+name: CI Exhaustive (All OS & Combinations)
+
+on:
+  workflow_dispatch:
+    inputs:
+      u3_step:
+        description: 'Step size (degrees) for U3 sweep test'
+        required: false
+        default: '45'
+        type: string
+      run_cpp:
+        description: 'Also run C++17 compatibility test for every combination'
+        required: false
+        default: false
+        type: boolean
+      fail_fast:
+        description: 'Stop each shard on the first failing combination'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  # 4 jobs = 632 combinations (156 + 156 + 160 + 160)
+  ubuntu-exhaustive:
+    name: Ubuntu x64 (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: gcc CPU + Sanitizers (156)
+            compiler: gcc
+            precisions: FLOAT DOUBLE LONG_DOUBLE
+            opencl_vals: '0'
+            include_sanitize: '1'
+            install_opencl: false
+          - label: clang CPU + Sanitizers (156)
+            compiler: clang
+            precisions: FLOAT DOUBLE LONG_DOUBLE
+            opencl_vals: '0'
+            include_sanitize: '1'
+            install_opencl: false
+          - label: gcc OpenCL PoCL (160)
+            compiler: gcc
+            precisions: FLOAT DOUBLE
+            opencl_vals: '1'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: clang OpenCL PoCL (160)
+            compiler: clang
+            precisions: FLOAT DOUBLE
+            opencl_vals: '1'
+            include_sanitize: '0'
+            install_opencl: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc clang llvm make libomp-dev
+          if [ "${{ matrix.install_opencl }}" = "true" ]; then
+            sudo apt-get install -y pocl-opencl-icd ocl-icd-opencl-dev opencl-headers clinfo
+            clinfo -l
+          fi
+      - name: Run exhaustive shard
+        env:
+          MAKE_CMD: make
+          COMPILERS: ${{ matrix.compiler }}
+          PRECISIONS: ${{ matrix.precisions }}
+          OPENMP_VALS: '0 1'
+          ALIGNED_VALS: '0 1'
+          TRIG_VALS: '0 1'
+          DEBUG_VALS: '0 1'
+          PORTABLE_VALS: '0 1'
+          LTO_VALS: '0 1'
+          OPENCL_VALS: ${{ matrix.opencl_vals }}
+          OPENCL_VERSIONS: '120 200'
+          INCLUDE_SANITIZE: ${{ matrix.include_sanitize }}
+          U3_STEP: ${{ inputs.u3_step || '45' }}
+          RUN_CPP: ${{ inputs.run_cpp && '1' || '0' }}
+          FAIL_FAST: ${{ inputs.fail_fast && '1' || '0' }}
+        run: sh scripts/ci_run_matrix.sh
+
+  # 2 jobs = 48 combinations (24 + 24)
+  windows-msvc-exhaustive:
+    name: Windows x64 MSVC (${{ matrix.build_type }}, 24)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Run exhaustive MSVC shard
+        shell: pwsh
+        run: |
+          $argsList = @('-BuildType', '${{ matrix.build_type }}', '-U3Step', '${{ inputs.u3_step || '45' }}')
+          if ('${{ inputs.fail_fast }}' -eq 'true') { $argsList += '-FailFast' }
+          & ./scripts/ci_run_msvc_matrix.ps1 @argsList
+
+  # 4 jobs = 240 combinations (60 + 60 + 60 + 60)
+  windows-msys2-exhaustive:
+    name: Windows x64 MSYS2 (${{ matrix.label }})
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: MINGW64 gcc trig=0 (60)
+            msystem: MINGW64
+            compiler: gcc
+            trig_vals: '0'
+            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-libgomp make
+          - label: MINGW64 gcc trig=1 (60)
+            msystem: MINGW64
+            compiler: gcc
+            trig_vals: '1'
+            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-libgomp make
+          - label: CLANG64 clang trig=0 (60)
+            msystem: CLANG64
+            compiler: clang
+            trig_vals: '0'
+            packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-llvm-openmp make
+          - label: CLANG64 clang trig=1 (60)
+            msystem: CLANG64
+            compiler: clang
+            trig_vals: '1'
+            packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-llvm-openmp make
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: ${{ matrix.packages }}
+      - name: Run exhaustive MSYS2 shard
+        shell: msys2 {0}
+        env:
+          MAKE_CMD: make
+          COMPILERS: ${{ matrix.compiler }}
+          PRECISIONS: FLOAT DOUBLE LONG_DOUBLE
+          OPENMP_VALS: '0 1'
+          ALIGNED_VALS: '0 1'
+          TRIG_VALS: ${{ matrix.trig_vals }}
+          DEBUG_VALS: '0 1'
+          PORTABLE_VALS: '0 1'
+          LTO_VALS: '0 1'
+          OPENCL_VALS: '0'
+          INCLUDE_SANITIZE: '0'
+          U3_STEP: ${{ inputs.u3_step || '45' }}
+          RUN_CPP: ${{ inputs.run_cpp && '1' || '0' }}
+          FAIL_FAST: ${{ inputs.fail_fast && '1' || '0' }}
+        run: sh scripts/ci_run_matrix.sh
+
+  # 4 jobs = 192 combinations (60 + 60 + 36 + 36)
+  freebsd-exhaustive:
+    name: FreeBSD x64 (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: clang trig=0 (60)
+            compiler: clang
+            trig_vals: '0'
+            lto_vals: '0 1'
+            prepare: pkg install -y gmake
+          - label: clang trig=1 (60)
+            compiler: clang
+            trig_vals: '1'
+            lto_vals: '0 1'
+            prepare: pkg install -y gmake
+          - label: gcc LTO=0 trig=0 (36)
+            compiler: gcc
+            trig_vals: '0'
+            lto_vals: '0'
+            prepare: pkg install -y gmake gcc
+          - label: gcc LTO=0 trig=1 (36)
+            compiler: gcc
+            trig_vals: '1'
+            lto_vals: '0'
+            prepare: pkg install -y gmake gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          prepare: ${{ matrix.prepare }}
+          run: |
+            MAKE_CMD=gmake \
+            COMPILERS="${{ matrix.compiler }}" \
+            PRECISIONS="FLOAT DOUBLE LONG_DOUBLE" \
+            OPENMP_VALS="0 1" \
+            ALIGNED_VALS="0 1" \
+            TRIG_VALS="${{ matrix.trig_vals }}" \
+            DEBUG_VALS="0 1" \
+            PORTABLE_VALS="0 1" \
+            LTO_VALS="${{ matrix.lto_vals }}" \
+            OPENCL_VALS="0" \
+            INCLUDE_SANITIZE="0" \
+            U3_STEP="${{ inputs.u3_step || '45' }}" \
+            RUN_CPP="${{ inputs.run_cpp && '1' || '0' }}" \
+            FAIL_FAST="${{ inputs.fail_fast && '1' || '0' }}" \
+            sh scripts/ci_run_matrix.sh
+
+  # 3 jobs = 108 combinations (36 + 36 + 36)
+  netbsd-exhaustive:
+    name: NetBSD x64 (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: gcc LTO=0 trig=0 (36)
+            compiler: gcc
+            openmp_vals: '0 1'
+            trig_vals: '0'
+            prepare: pkg_add gmake
+          - label: gcc LTO=0 trig=1 (36)
+            compiler: gcc
+            openmp_vals: '0 1'
+            trig_vals: '1'
+            prepare: pkg_add gmake
+          - label: clang OPENMP=0 LTO=0 (36)
+            compiler: clang
+            openmp_vals: '0'
+            trig_vals: '0 1'
+            prepare: pkg_add gmake clang
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          prepare: ${{ matrix.prepare }}
+          run: |
+            MAKE_CMD=gmake \
+            COMPILERS="${{ matrix.compiler }}" \
+            PRECISIONS="FLOAT DOUBLE LONG_DOUBLE" \
+            OPENMP_VALS="${{ matrix.openmp_vals }}" \
+            ALIGNED_VALS="0 1" \
+            TRIG_VALS="${{ matrix.trig_vals }}" \
+            DEBUG_VALS="0 1" \
+            PORTABLE_VALS="0 1" \
+            LTO_VALS="0" \
+            OPENCL_VALS="0" \
+            INCLUDE_SANITIZE="0" \
+            U3_STEP="${{ inputs.u3_step || '45' }}" \
+            RUN_CPP="${{ inputs.run_cpp && '1' || '0' }}" \
+            FAIL_FAST="${{ inputs.fail_fast && '1' || '0' }}" \
+            sh scripts/ci_run_matrix.sh
+
+  # 3 jobs = 120 combinations (40 + 40 + 40)
+  openbsd-exhaustive:
+    name: OpenBSD x64 (${{ matrix.precision }}, 40)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [FLOAT, DOUBLE, LONG_DOUBLE]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          prepare: pkg_add gmake gcc g++
+          run: |
+            MAKE_CMD=gmake \
+            COMPILERS="clang egcc" \
+            PRECISIONS="${{ matrix.precision }}" \
+            OPENMP_VALS="0" \
+            ALIGNED_VALS="0 1" \
+            TRIG_VALS="0 1" \
+            DEBUG_VALS="0 1" \
+            PORTABLE_VALS="0 1" \
+            LTO_VALS="0 1" \
+            OPENCL_VALS="0" \
+            INCLUDE_SANITIZE="0" \
+            U3_STEP="${{ inputs.u3_step || '45' }}" \
+            RUN_CPP="${{ inputs.run_cpp && '1' || '0' }}" \
+            FAIL_FAST="${{ inputs.fail_fast && '1' || '0' }}" \
+            sh scripts/ci_run_matrix.sh

@@ -93,15 +93,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(qc2 STATIC
-    qc2_core.c
-    qc2_gates.c
-    qc2_opencl.c
+    src/qc2_core.c
+    src/qc2_gates.c
+    src/qc2_opencl.c
 )
 add_library(qc2::qc2 ALIAS qc2)
 
 target_include_directories(qc2 PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
@@ -187,9 +187,9 @@ string(STRIP "${QC2_PC_LIBS_PRIVATE}" QC2_PC_LIBS_PRIVATE)
 
 if(QC2_BUILD_SHARED)
     add_library(qc2_shared SHARED
-        qc2_core.c
-        qc2_gates.c
-        qc2_opencl.c
+        src/qc2_core.c
+        src/qc2_gates.c
+        src/qc2_opencl.c
     )
     add_library(qc2::qc2_shared ALIAS qc2_shared)
     set_target_properties(qc2_shared PROPERTIES
@@ -199,7 +199,7 @@ if(QC2_BUILD_SHARED)
     )
     target_include_directories(qc2_shared PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     )
     target_compile_definitions(qc2_shared PUBLIC
@@ -251,7 +251,7 @@ install(TARGETS ${QC2_INSTALL_TARGETS}
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
 install(FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/qc2.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/inc/qc2.h"
     "${CMAKE_CURRENT_BINARY_DIR}/qc2_config.h"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )

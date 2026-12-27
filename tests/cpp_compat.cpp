@@ -1,4 +1,4 @@
-#include "../qc2.h"
+#include "qc2.h"
 #include <cstdio>
 
 int main() {

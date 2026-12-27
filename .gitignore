@@ -27,7 +27,8 @@ qc2_config.h
 qc2_config.h.tmp
 qc2.pc
 
-# CMake build dirs
+# CMake / Build output dirs
+bld/
 build/
 build-*/
 

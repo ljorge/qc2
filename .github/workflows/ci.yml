@@ -1,4 +1,4 @@
-name: CI
+name: CI (Fast Ubuntu)
 
 on:
   push:
@@ -7,9 +7,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  linux-ubuntu:
-    name: Linux Ubuntu x64 (${{ matrix.compiler }}, ${{ matrix.precision }})
+  ubuntu-build:
+    name: Ubuntu x64 (${{ matrix.compiler }}, ${{ matrix.precision }})
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -19,49 +20,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y gcc clang llvm make libomp-dev
-      - name: Build and run test suite
-        run: make test COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=30
-      - name: Verify C++17 compatibility
-        run: make test-cpp COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }}
+      - name: Build static/shared libraries and run tests (C & C++17)
+        run: make all shared test test-cpp COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=30
 
-  linux-ubuntu-cmake:
-    name: Linux Ubuntu x64 CMake (${{ matrix.compiler }})
+  ubuntu-flags:
+    name: Ubuntu x64 Common Flags (gcc, DOUBLE)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [gcc, clang]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y gcc clang llvm cmake ninja-build libomp-dev
-      - name: Configure, build, and test
-        env:
-          CC: ${{ matrix.compiler }}
-          CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQC2_U3_TEST_STEP_DEG=45
-          cmake --build build
-          ctest --test-dir build --output-on-failure
-
-  linux-debian:
-    name: Linux Debian x64 (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
-    container: debian:bookworm
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [gcc, clang]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: apt-get update && apt-get install -y gcc g++ clang llvm make libomp-dev python3
-      - name: Build and run test suite
-        run: make test test-cpp COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
-
-  flag-matrix:
-    name: Linux x64 Flag Matrix
-    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Test with USE_TRIG_TABLES=1
@@ -72,10 +37,13 @@ jobs:
         run: make clean test ALIGNED_MEMORY=0 U3_TEST_STEP_DEG=45
       - name: Test with PORTABLE=1
         run: make clean test PORTABLE=1 U3_TEST_STEP_DEG=45
+      - name: Test with DEBUG=1
+        run: make clean test DEBUG=1 U3_TEST_STEP_DEG=45
 
-  sanitizers:
-    name: Linux x64 Sanitizers (${{ matrix.compiler }})
+  ubuntu-sanitizers:
+    name: Ubuntu x64 Sanitizers (${{ matrix.compiler }})
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -87,9 +55,10 @@ jobs:
       - name: Run ASan+UBSan and TSan
         run: make sanitize COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
 
-  opencl-pocl:
-    name: Linux x64 OpenCL PoCL (${{ matrix.precision }})
+  ubuntu-opencl:
+    name: Ubuntu x64 OpenCL PoCL (${{ matrix.precision }})
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -103,88 +72,10 @@ jobs:
       - name: Build and run tests with OpenCL
         run: make test OPENCL=1 PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=45
 
-  windows-msvc:
-    name: Windows x64 MSVC (${{ matrix.precision }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        precision: [DOUBLE, FLOAT, LONG_DOUBLE]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-      - name: Configure, build, and test with MSVC
-        shell: pwsh
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQC2_PRECISION=${{ matrix.precision }} -DQC2_U3_TEST_STEP_DEG=45
-          cmake --build build
-          ctest --test-dir build --output-on-failure
-
-  windows-msys2:
-    name: Windows x64 MSYS2 (${{ matrix.msystem }}, ${{ matrix.compiler }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - msystem: MINGW64
-            compiler: gcc
-            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-libgomp make
-          - msystem: CLANG64
-            compiler: clang
-            packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-llvm-openmp make
-    steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: ${{ matrix.msystem }}
-          update: true
-          install: ${{ matrix.packages }}
-      - name: Build and run test suite
-        shell: msys2 {0}
-        run: make test test-cpp COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
-
-  bsd-freebsd:
-    name: FreeBSD x64 (clang & gcc)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: vmactions/freebsd-vm@v1
-        with:
-          prepare: pkg install -y gmake gcc
-          run: |
-            gmake test test-cpp COMPILER=clang PORTABLE=1 U3_TEST_STEP_DEG=45
-            gmake clean test test-cpp COMPILER=gcc PORTABLE=1 LTO=0 U3_TEST_STEP_DEG=45
-
-  bsd-netbsd:
-    name: NetBSD x64 (gcc & clang)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: vmactions/netbsd-vm@v1
-        with:
-          prepare: pkg_add gmake clang
-          run: |
-            gmake test test-cpp COMPILER=gcc PORTABLE=1 LTO=0 U3_TEST_STEP_DEG=45
-            gmake clean test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 LTO=0 U3_TEST_STEP_DEG=45
-
-  bsd-openbsd:
-    name: OpenBSD x64 (clang & gcc)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: vmactions/openbsd-vm@v1
-        with:
-          prepare: pkg_add gmake gcc g++
-          run: |
-            gmake test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
-            gmake clean test test-cpp COMPILER=egcc CXX=eg++ PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
-
   static-analysis-and-docs:
     name: Static Analysis, Namespace & Doxygen
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -192,7 +83,7 @@ jobs:
       - name: Build library and verify qc2_ linker namespace
         run: |
           make all
-          non_qc2=$(nm -g --defined-only libqc2.a | awk '$2 ~ /^[TDBR]$/ { print $3 }' | grep -v '^qc2_' || true)
+          non_qc2=$(nm -g --defined-only bld/lib/libqc2.a | awk '$2 ~ /^[TDBR]$/ { print $3 }' | grep -v '^qc2_' || true)
           if [ -n "$non_qc2" ]; then
             echo "Found non-qc2_ global symbols:"
             echo "$non_qc2"
@@ -202,8 +93,9 @@ jobs:
         run: make cppcheck
       - name: Generate Doxygen docs (fail on warnings)
         run: |
-          doxygen Doxyfile 2>&1 | tee doxygen.log
-          if [ -s doxygen.log ]; then
+          mkdir -p bld/doc
+          doxygen Doxyfile 2>&1 | tee bld/doxygen.log
+          if [ -s bld/doxygen.log ]; then
             echo "Doxygen emitted warnings/errors!"
             exit 1
           fi
