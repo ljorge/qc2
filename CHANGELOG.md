@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Per-thread lazy RNG seeding**: moved lazy thread-local seeding into `qc2_ensure_rng_seeded()` called from `qc2_rand_float()` and `qc2_init()` using a locked monotonic sequence counter mixed via SplitMix64, preventing secondary threads from sharing the default fixed seed when only `main` calls `qc2_init()`.
 - **Remaining `cppcheck` style warning**: removed the always-true `use_cpu_blocking` variable in `qc2_hadamard_row()` when `QC2_USE_OPENCL` is undefined.
+- **OpenCL teardown queue draining**: added `clFinish(cl_queue)` under `qc2_cl_lock()` in `qc2_internal_cleanup_opencl()` and `qc2_internal_opencl_free_register()` before releasing device buffers, kernels, command queue, and context to prevent PoCL worker-thread races on exit.
 
 ## [2.1.0] - 2026-12-27
 

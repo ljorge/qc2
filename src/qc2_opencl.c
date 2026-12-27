@@ -742,6 +742,8 @@ int qc2_internal_init_opencl(void) {
  * @brief Releases OpenCL resources.
  */
 void qc2_internal_cleanup_opencl(void) {
+    qc2_cl_lock();
+    if (cl_queue) clFinish(cl_queue);
     if (k_apply_gate) clReleaseKernel(k_apply_gate);
     if (k_apply_controlled_gate) clReleaseKernel(k_apply_controlled_gate);
     if (k_apply_toffoli_gate) clReleaseKernel(k_apply_toffoli_gate);
@@ -776,6 +778,7 @@ void qc2_internal_cleanup_opencl(void) {
     k_scale_state = NULL;
     k_prob_wg_size = 64;
     k_fid_wg_size = 64;
+    qc2_cl_unlock();
 }
 
 /**
@@ -847,7 +850,10 @@ int qc2_internal_opencl_init_register(Qc2Register *reg) {
  */
 void qc2_internal_opencl_free_register(Qc2Register *reg) {
     if (reg && reg->device_amplitudes) {
+        qc2_cl_lock();
+        if (cl_queue && reg->device_dirty) clFinish(cl_queue);
         clReleaseMemObject(reg->device_amplitudes);
+        qc2_cl_unlock();
         reg->device_amplitudes = NULL;
     }
 }
