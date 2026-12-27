@@ -48,8 +48,7 @@ qc2_kernel_cache*.bin
 
 # QML Datasets
 tests/data/centroids.bin
-tests/data/test_samples.bin
-centroids.bin
-test_samples.bin
+/centroids.bin
+/test_samples.bin
 curated.tar.gz*
 temp_dataset/

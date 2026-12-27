@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'ci/**' ]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   linux-ubuntu:
@@ -130,7 +131,7 @@ jobs:
         include:
           - msystem: MINGW64
             compiler: gcc
-            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-openmp make
+            packages: mingw-w64-x86_64-gcc make
           - msystem: CLANG64
             compiler: clang
             packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-openmp make
