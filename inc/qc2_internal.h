@@ -1,4 +1,4 @@
-// QC v2.0
+// QC2
 // This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version.
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
@@ -20,6 +20,12 @@
 #endif
 
 // -- Math Helpers --
+static inline qc2_float qc2_cnorm2(qc2_complex z) {
+    qc2_float re = QC2_CREAL(z);
+    qc2_float im = QC2_CIMAG(z);
+    return re * re + im * im;
+}
+
 #if defined(QC2_USE_TRIG_TABLES)
 #define QC2_TRIG_TABLE_SIZE 360000
 
@@ -49,6 +55,10 @@ int qc2_internal_apply_2q_unitary_opencl(Qc2Register *reg, int qubit1, int qubit
                                          qc2_complex u10, qc2_complex u11, qc2_complex u12, qc2_complex u13,
                                          qc2_complex u20, qc2_complex u21, qc2_complex u22, qc2_complex u23,
                                          qc2_complex u30, qc2_complex u31, qc2_complex u32, qc2_complex u33);
+int qc2_internal_apply_swap_gate_opencl(Qc2Register *reg, int qubit1, int qubit2);
+int qc2_internal_apply_iswap_gate_opencl(Qc2Register *reg, int qubit1, int qubit2);
+int qc2_internal_collapse_measure_opencl(Qc2Register *reg, int target_qubit, int outcome, qc2_float norm_factor);
+int qc2_internal_scale_state_opencl(Qc2Register *reg, qc2_float factor);
 int qc2_internal_opencl_init_register(Qc2Register *reg);
 void qc2_internal_opencl_free_register(Qc2Register *reg);
 void qc2_internal_opencl_reset_register(Qc2Register *reg);

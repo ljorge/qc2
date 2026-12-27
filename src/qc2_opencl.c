@@ -1,4 +1,4 @@
-// QC v2.0
+// QC2
 // This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version.
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
@@ -40,6 +40,10 @@ static cl_kernel k_apply_ccz_gate = NULL;
 static cl_kernel k_apply_2q_unitary = NULL;
 static cl_kernel k_reduce_prob_bit = NULL;
 static cl_kernel k_reduce_fidelity_dot = NULL;
+static cl_kernel k_apply_swap_gate = NULL;
+static cl_kernel k_apply_iswap_gate = NULL;
+static cl_kernel k_collapse_measure_bit = NULL;
+static cl_kernel k_scale_state = NULL;
 static size_t k_prob_wg_size = 64;
 static size_t k_fid_wg_size = 64;
 
@@ -301,6 +305,71 @@ static const char *CL_KERNEL_SOURCE_7 =
 "    } \n"
 "} \n";
 
+static const char *CL_KERNEL_SOURCE_8 =
+"__kernel void apply_swap_gate(__global qcomplex *state, \n"
+"                              unsigned int q1, \n"
+"                              unsigned int q2) \n"
+"{ \n"
+"    size_t i = get_global_id(0); \n"
+"    unsigned int min_q = (q1 < q2) ? q1 : q2; \n"
+"    unsigned int max_q = (q1 > q2) ? q1 : q2; \n"
+"    size_t min_bit = (size_t)1 << min_q; \n"
+"    size_t max_bit = (size_t)1 << max_q; \n"
+"    size_t mask_low = min_bit - 1; \n"
+"    size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1); \n"
+"    size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1); \n"
+"    size_t idxA = idx_base | max_bit; \n"
+"    size_t idxB = idx_base | min_bit; \n"
+"    qcomplex tmp = state[idxA]; \n"
+"    state[idxA] = state[idxB]; \n"
+"    state[idxB] = tmp; \n"
+"} \n"
+"__kernel void apply_iswap_gate(__global qcomplex *state, \n"
+"                               unsigned int q1, \n"
+"                               unsigned int q2) \n"
+"{ \n"
+"    size_t i = get_global_id(0); \n"
+"    unsigned int min_q = (q1 < q2) ? q1 : q2; \n"
+"    unsigned int max_q = (q1 > q2) ? q1 : q2; \n"
+"    size_t min_bit = (size_t)1 << min_q; \n"
+"    size_t max_bit = (size_t)1 << max_q; \n"
+"    size_t mask_low = min_bit - 1; \n"
+"    size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1); \n"
+"    size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1); \n"
+"    size_t idx01 = idx_base | min_bit; \n"
+"    size_t idx10 = idx_base | max_bit; \n"
+"    qcomplex a01 = state[idx01]; \n"
+"    qcomplex a10 = state[idx10]; \n"
+"    state[idx01] = (qcomplex)(-a10.y, a10.x); \n"
+"    state[idx10] = (qcomplex)(-a01.y, a01.x); \n"
+"} \n"
+"__kernel void collapse_measure_bit(__global qcomplex *state, \n"
+"                                   ulong dim, \n"
+"                                   uint target_qubit, \n"
+"                                   uint outcome, \n"
+"                                   qreal norm_factor) \n"
+"{ \n"
+"    ulong i = (ulong)get_global_id(0); \n"
+"    if (i >= dim) return; \n"
+"    ulong bit = (ulong)1 << target_qubit; \n"
+"    uint is_one = ((i & bit) != 0) ? 1u : 0u; \n"
+"    if (is_one == outcome) { \n"
+"        qcomplex a = state[i]; \n"
+"        state[i] = (qcomplex)(a.x * norm_factor, a.y * norm_factor); \n"
+"    } else { \n"
+"        state[i] = (qcomplex)((qreal)0, (qreal)0); \n"
+"    } \n"
+"} \n"
+"__kernel void scale_state(__global qcomplex *state, \n"
+"                          ulong dim, \n"
+"                          qreal factor) \n"
+"{ \n"
+"    ulong i = (ulong)get_global_id(0); \n"
+"    if (i >= dim) return; \n"
+"    qcomplex a = state[i]; \n"
+"    state[i] = (qcomplex)(a.x * factor, a.y * factor); \n"
+"} \n";
+
 #if defined(QC2_USE_DOUBLE)
 static const char *CACHE_FILENAME = "qc2_kernel_cache_double.bin";
 #elif defined(QC2_USE_FLOAT)
@@ -310,7 +379,7 @@ static const char *CACHE_FILENAME = "qc2_kernel_cache.bin";
 #endif
 
 #define QC2_CACHE_MAGIC   0x51433243u
-#define QC2_CACHE_VERSION 2u
+#define QC2_CACHE_VERSION 3u
 
 typedef struct {
     uint32_t magic;
@@ -337,6 +406,7 @@ static uint64_t compute_kernel_cache_hash(cl_device_id device, const char *heade
     h = fnv1a_update(h, CL_KERNEL_SOURCE_5, strlen(CL_KERNEL_SOURCE_5) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_6, strlen(CL_KERNEL_SOURCE_6) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_7, strlen(CL_KERNEL_SOURCE_7) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_8, strlen(CL_KERNEL_SOURCE_8) + 1);
 
     char dev_info[256];
     size_t info_len = 0;
@@ -544,9 +614,10 @@ int qc2_internal_init_opencl(void) {
             CL_KERNEL_SOURCE_4, 
             CL_KERNEL_SOURCE_5,
             CL_KERNEL_SOURCE_6,
-            CL_KERNEL_SOURCE_7
+            CL_KERNEL_SOURCE_7,
+            CL_KERNEL_SOURCE_8
         };
-        cl_prog = clCreateProgramWithSource(cl_ctx, 8, sources, NULL, &err);
+        cl_prog = clCreateProgramWithSource(cl_ctx, 9, sources, NULL, &err);
         if (!cl_prog) {
             qc2_internal_cleanup_opencl();
             return 0;
@@ -622,6 +693,30 @@ int qc2_internal_init_opencl(void) {
         return 0;
     }
 
+    k_apply_swap_gate = clCreateKernel(cl_prog, "apply_swap_gate", &err);
+    if (!k_apply_swap_gate) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
+    k_apply_iswap_gate = clCreateKernel(cl_prog, "apply_iswap_gate", &err);
+    if (!k_apply_iswap_gate) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
+    k_collapse_measure_bit = clCreateKernel(cl_prog, "collapse_measure_bit", &err);
+    if (!k_collapse_measure_bit) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
+    k_scale_state = clCreateKernel(cl_prog, "scale_state", &err);
+    if (!k_scale_state) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
     cl_device = device;
     k_prob_wg_size = 64;
     k_fid_wg_size = 64;
@@ -655,6 +750,10 @@ void qc2_internal_cleanup_opencl(void) {
     if (k_apply_2q_unitary) clReleaseKernel(k_apply_2q_unitary);
     if (k_reduce_prob_bit) clReleaseKernel(k_reduce_prob_bit);
     if (k_reduce_fidelity_dot) clReleaseKernel(k_reduce_fidelity_dot);
+    if (k_apply_swap_gate) clReleaseKernel(k_apply_swap_gate);
+    if (k_apply_iswap_gate) clReleaseKernel(k_apply_iswap_gate);
+    if (k_collapse_measure_bit) clReleaseKernel(k_collapse_measure_bit);
+    if (k_scale_state) clReleaseKernel(k_scale_state);
     if (cl_prog) clReleaseProgram(cl_prog);
     if (cl_queue) clReleaseCommandQueue(cl_queue);
     if (cl_ctx) clReleaseContext(cl_ctx);
@@ -671,6 +770,10 @@ void qc2_internal_cleanup_opencl(void) {
     k_apply_2q_unitary = NULL;
     k_reduce_prob_bit = NULL;
     k_reduce_fidelity_dot = NULL;
+    k_apply_swap_gate = NULL;
+    k_apply_iswap_gate = NULL;
+    k_collapse_measure_bit = NULL;
+    k_scale_state = NULL;
     k_prob_wg_size = 64;
     k_fid_wg_size = 64;
 }
@@ -1169,6 +1272,102 @@ int qc2_internal_fidelity_opencl(const Qc2Register *reg1, const Qc2Register *reg
         dot_im += (qc2_float)partials[i].s[1];
     }
     *out_fid = dot_re * dot_re + dot_im * dot_im;
+    return 1;
+}
+
+int qc2_internal_apply_swap_gate_opencl(Qc2Register *reg, int qubit1, int qubit2) {
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_swap_gate) return 0;
+    if (reg->n_qubits < 2 || reg->dim < 4 || qubit1 == qubit2) return 0;
+
+    cl_int err = CL_SUCCESS;
+    unsigned int q1_arg = (unsigned int)qubit1;
+    unsigned int q2_arg = (unsigned int)qubit2;
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_swap_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_swap_gate, arg_idx++, sizeof(unsigned int), &q1_arg);
+    err |= clSetKernelArg(k_apply_swap_gate, arg_idx++, sizeof(unsigned int), &q2_arg);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim >> 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_swap_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) return 0;
+    reg->device_dirty = 1;
+    return 1;
+}
+
+int qc2_internal_apply_iswap_gate_opencl(Qc2Register *reg, int qubit1, int qubit2) {
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_iswap_gate) return 0;
+    if (reg->n_qubits < 2 || reg->dim < 4 || qubit1 == qubit2) return 0;
+
+    cl_int err = CL_SUCCESS;
+    unsigned int q1_arg = (unsigned int)qubit1;
+    unsigned int q2_arg = (unsigned int)qubit2;
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_iswap_gate, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_iswap_gate, arg_idx++, sizeof(unsigned int), &q1_arg);
+    err |= clSetKernelArg(k_apply_iswap_gate, arg_idx++, sizeof(unsigned int), &q2_arg);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim >> 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_iswap_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) return 0;
+    reg->device_dirty = 1;
+    return 1;
+}
+
+int qc2_internal_collapse_measure_opencl(Qc2Register *reg, int target_qubit, int outcome, qc2_float norm_factor) {
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_collapse_measure_bit) return 0;
+
+    cl_int err = CL_SUCCESS;
+    cl_ulong dim_arg = (cl_ulong)reg->dim;
+    cl_uint q_arg = (cl_uint)target_qubit;
+    cl_uint out_arg = (cl_uint)(outcome ? 1 : 0);
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_collapse_measure_bit, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_collapse_measure_bit, arg_idx++, sizeof(cl_ulong), &dim_arg);
+    err |= clSetKernelArg(k_collapse_measure_bit, arg_idx++, sizeof(cl_uint), &q_arg);
+    err |= clSetKernelArg(k_collapse_measure_bit, arg_idx++, sizeof(cl_uint), &out_arg);
+    err |= clSetKernelArg(k_collapse_measure_bit, arg_idx++, sizeof(qc2_float), &norm_factor);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim;
+        err = clEnqueueNDRangeKernel(cl_queue, k_collapse_measure_bit, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) return 0;
+    reg->device_dirty = 1;
+    return 1;
+}
+
+int qc2_internal_scale_state_opencl(Qc2Register *reg, qc2_float factor) {
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_scale_state) return 0;
+
+    cl_int err = CL_SUCCESS;
+    cl_ulong dim_arg = (cl_ulong)reg->dim;
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_scale_state, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_scale_state, arg_idx++, sizeof(cl_ulong), &dim_arg);
+    err |= clSetKernelArg(k_scale_state, arg_idx++, sizeof(qc2_float), &factor);
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim;
+        err = clEnqueueNDRangeKernel(cl_queue, k_scale_state, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) return 0;
+    reg->device_dirty = 1;
     return 1;
 }
 #endif

@@ -1,4 +1,4 @@
-// QC v2.0
+// QC2
 // This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version.
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
@@ -514,6 +514,20 @@ QC2_API int qc2_apply_1q_matrix(Qc2Register *reg, int target_qubit, Qc2Gate1Q ga
  * @return 1 on success, 0 on failure.
  */
 QC2_API int qc2_apply_fused_1q_sequence(Qc2Register *reg, int target_qubit, const Qc2Gate1Q *gates, size_t count);
+
+/**
+ * @brief Applies an arbitrary controlled single-qubit 2x2 unitary matrix.
+ *
+ * Applies @p gate to @p target when @p control is |1>. Rejects matrices
+ * containing NaN or Inf components and invalid/equal qubit indices.
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target Index of the target qubit.
+ * @param gate Single-qubit 2x2 unitary matrix.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_apply_controlled_1q_matrix(Qc2Register *reg, int control, int target, Qc2Gate1Q gate);
 
 /**
  * @brief Applies the Pauli-X gate (NOT) to a target qubit.

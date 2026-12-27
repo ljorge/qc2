@@ -1,4 +1,4 @@
-// QC v2.0
+// QC2
 // This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version.
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
@@ -11,8 +11,8 @@
 #ifdef QC2_DEBUG
 static int is_unitary(qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
     // Check U * U^dagger = I
-    qc2_float mag0 = QC2_CABS(u00)*QC2_CABS(u00) + QC2_CABS(u01)*QC2_CABS(u01);
-    qc2_float mag1 = QC2_CABS(u10)*QC2_CABS(u10) + QC2_CABS(u11)*QC2_CABS(u11);
+    qc2_float mag0 = qc2_cnorm2(u00) + qc2_cnorm2(u01);
+    qc2_float mag1 = qc2_cnorm2(u10) + qc2_cnorm2(u11);
 
     if (QC2_ABS(mag0 - QC2_1_0) > QC2_TEST_TOLERANCE) return 0;
     if (QC2_ABS(mag1 - QC2_1_0) > QC2_TEST_TOLERANCE) return 0;
@@ -301,6 +301,104 @@ static int apply_controlled_gate(Qc2Register *reg, int control, int target, qc2_
     size_t control_mask = (1ULL << control);
     size_t target_mask  = (1ULL << target);
 
+    if (dim >= (QC2_CACHE_BLOCK_ELEMS << 2)) {
+        if (control < QC2_CACHE_BLOCK_BITS && target < QC2_CACHE_BLOCK_BITS) {
+            size_t num_blocks = dim >> QC2_CACHE_BLOCK_BITS;
+            size_t inner_iters = QC2_CACHE_BLOCK_ELEMS >> 2;
+            long long omp_b;
+            long long omp_nb = (long long)num_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                qc2_complex *block = reg->amplitudes + ((size_t)omp_b << QC2_CACHE_BLOCK_BITS);
+                for (size_t j = 0; j < inner_iters; j++) {
+                    size_t t1 = (j & mask_low) | ((j & ~mask_low) << 1);
+                    size_t t2 = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1);
+                    size_t idx0 = t2 | control_mask;
+                    size_t idx1 = idx0 | target_mask;
+                    qc2_complex a = block[idx0];
+                    qc2_complex b = block[idx1];
+                    block[idx0] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                    block[idx1] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                }
+            }
+        } else if (control >= QC2_CACHE_BLOCK_BITS && target < QC2_CACHE_BLOCK_BITS) {
+            int control_b = control - QC2_CACHE_BLOCK_BITS;
+            size_t c_b_bit = (size_t)1 << control_b;
+            size_t c_b_mask_low = c_b_bit - 1;
+            size_t active_blocks = (dim >> QC2_CACHE_BLOCK_BITS) >> 1;
+            size_t stride = target_mask << 1;
+            long long omp_b;
+            long long omp_nb = (long long)active_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                size_t bi = (size_t)omp_b;
+                size_t blk = (bi & c_b_mask_low) | ((bi & ~c_b_mask_low) << 1) | c_b_bit;
+                qc2_complex *block = reg->amplitudes + (blk << QC2_CACHE_BLOCK_BITS);
+                for (size_t sub = 0; sub < QC2_CACHE_BLOCK_ELEMS; sub += stride) {
+                    for (size_t j = 0; j < target_mask; j++) {
+                        size_t idx0 = sub + j;
+                        size_t idx1 = idx0 + target_mask;
+                        qc2_complex a = block[idx0];
+                        qc2_complex b = block[idx1];
+                        block[idx0] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                        block[idx1] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                    }
+                }
+            }
+        } else if (control < QC2_CACHE_BLOCK_BITS && target >= QC2_CACHE_BLOCK_BITS) {
+            int target_b = target - QC2_CACHE_BLOCK_BITS;
+            size_t t_b_bit = (size_t)1 << target_b;
+            size_t t_b_mask_low = t_b_bit - 1;
+            size_t num_block_pairs = (dim >> QC2_CACHE_BLOCK_BITS) >> 1;
+            size_t stride = control_mask << 1;
+            long long omp_b;
+            long long omp_nb = (long long)num_block_pairs;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                size_t bi = (size_t)omp_b;
+                size_t blk0 = (bi & t_b_mask_low) | ((bi & ~t_b_mask_low) << 1);
+                qc2_complex *p0 = reg->amplitudes + (blk0 << QC2_CACHE_BLOCK_BITS);
+                qc2_complex *p1 = p0 + target_mask;
+                for (size_t sub = 0; sub < QC2_CACHE_BLOCK_ELEMS; sub += stride) {
+                    for (size_t j = 0; j < control_mask; j++) {
+                        size_t idx = sub + control_mask + j;
+                        qc2_complex a = p0[idx];
+                        qc2_complex b = p1[idx];
+                        p0[idx] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                        p1[idx] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                    }
+                }
+            }
+        } else {
+            size_t pair_blocks = quarter_dim >> QC2_CACHE_BLOCK_BITS;
+            long long omp_b;
+            long long omp_nb = (long long)pair_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                size_t pair_base = (size_t)omp_b << QC2_CACHE_BLOCK_BITS;
+                size_t t1 = (pair_base & mask_low) | ((pair_base & ~mask_low) << 1);
+                size_t t2 = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1);
+                qc2_complex *p0 = reg->amplitudes + (t2 | control_mask);
+                qc2_complex *p1 = p0 + target_mask;
+                for (size_t j = 0; j < QC2_CACHE_BLOCK_ELEMS; j++) {
+                    qc2_complex a = p0[j];
+                    qc2_complex b = p1[j];
+                    p0[j] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                    p1[j] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                }
+            }
+        }
+        return 1;
+    }
+
     long long omp_i;
     long long omp_n = (long long)quarter_dim;
     #if defined(QC2_USE_OPENMP)
@@ -380,6 +478,16 @@ int qc2_apply_fused_1q_sequence(Qc2Register *reg, int target_qubit, const Qc2Gat
         acc = qc2_fuse_1q(acc, gates[k]);
     }
     return qc2_apply_1q_matrix(reg, target_qubit, acc);
+}
+
+int qc2_apply_controlled_1q_matrix(Qc2Register *reg, int control, int target, Qc2Gate1Q gate) {
+    if (!reg) return 0;
+    if (!is_finite_gate_1q(&gate)) return 0;
+    return apply_controlled_gate(reg, control, target,
+                                 qc2_cmplx(gate.u00_re, gate.u00_im),
+                                 qc2_cmplx(gate.u01_re, gate.u01_im),
+                                 qc2_cmplx(gate.u10_re, gate.u10_im),
+                                 qc2_cmplx(gate.u11_re, gate.u11_im));
 }
 
 // -- Gates --
@@ -501,17 +609,9 @@ int qc2_swap(Qc2Register *reg, int qubit1, int qubit2) {
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
-    // If using OpenCL, fallback to CNOT decomposition for now unless we implement SWAP kernel.
-    // For this refactor, let's keep it simple: check OpenCL status.
-    // To properly optimize on OpenCL, we'd need a kernel.
-    // BUT the task is to optimize SWAP on CPU mostly (assuming report context).
-    // If OpenCL is active, we can just call CNOTs or pull data back (slow).
-    // Since we didn't add a SWAP kernel to qc2_opencl.c, let's fallback to CNOT-based SWAP if on device.
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        if (!qc2_cnot(reg, qubit1, qubit2)) return 0;
-        if (!qc2_cnot(reg, qubit2, qubit1)) return 0;
-        return qc2_cnot(reg, qubit1, qubit2);
+        return qc2_internal_apply_swap_gate_opencl(reg, qubit1, qubit2);
     }
     #endif
 
@@ -696,13 +796,11 @@ int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits) {
     int end_qubit = first_qubit + num_qubits;
     int start_qubit = first_qubit;
 
-    #if defined(QC2_USE_OPENCL)
-    int use_cpu_blocking = (reg->device_amplitudes == NULL);
-    #else
-    int use_cpu_blocking = 1;
-    #endif
-
-    if (use_cpu_blocking && num_qubits >= 2 && first_qubit < QC2_CACHE_BLOCK_BITS && reg->dim >= QC2_CACHE_BLOCK_ELEMS) {
+    if (
+        #if defined(QC2_USE_OPENCL)
+        reg->device_amplitudes == NULL &&
+        #endif
+        num_qubits >= 2 && first_qubit < QC2_CACHE_BLOCK_BITS && reg->dim >= QC2_CACHE_BLOCK_ELEMS) {
         int low_end = (end_qubit < QC2_CACHE_BLOCK_BITS) ? end_qubit : QC2_CACHE_BLOCK_BITS;
         if (low_end - first_qubit >= 2) {
             qc2_float inv_sqrt2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
@@ -832,10 +930,7 @@ int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        if (!qc2_swap(reg, qubit1, qubit2)) return 0;
-        if (!qc2_phase(reg, qubit1)) return 0;
-        if (!qc2_phase(reg, qubit2)) return 0;
-        return qc2_cz(reg, qubit1, qubit2);
+        return qc2_internal_apply_iswap_gate_opencl(reg, qubit1, qubit2);
     }
     #endif
 

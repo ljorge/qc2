@@ -1337,6 +1337,77 @@ static void test_gate_fusion_and_cache_blocking(void) {
     assert_prob(big, 13, 0, QC2_1_0, "W^2 = I on Q13 (14q high qubit)");
     assert_amp(big, 0, qc2_cfrom_real(QC2_1_0), "W^2|0> = |0> (14q amp[0])");
     qc2_destroy_register(big);
+
+    /* 4. qc2_apply_controlled_1q_matrix() + invalid inputs */
+    Qc2Register *cu_ref = qc2_create_register(2);
+    Qc2Register *cu_mat = qc2_create_register(2);
+    qc2_pauli_x(cu_ref, 0);
+    qc2_ch(cu_ref, 0, 1);
+    qc2_pauli_x(cu_mat, 0);
+    assert_true(qc2_apply_controlled_1q_matrix(cu_mat, 0, 1, g_h) == 1,
+                "qc2_apply_controlled_1q_matrix(H) succeeds");
+    assert_true(QC2_ABS(qc2_fidelity(cu_ref, cu_mat) - QC2_1_0) < QC2_TEST_TOLERANCE,
+                "qc2_apply_controlled_1q_matrix(H) matches CH");
+    assert_true(qc2_apply_controlled_1q_matrix(cu_mat, 0, 0, g_h) == 0,
+                "controlled_1q rejects control==target");
+    assert_true(qc2_apply_controlled_1q_matrix(NULL, 0, 1, g_h) == 0,
+                "controlled_1q rejects NULL reg");
+    assert_true(qc2_apply_controlled_1q_matrix(cu_mat, 0, 2, g_h) == 0,
+                "controlled_1q rejects out-of-range target");
+    assert_true(qc2_apply_controlled_1q_matrix(cu_mat, 0, 1, bad_gate) == 0,
+                "controlled_1q rejects NaN");
+    qc2_destroy_register(cu_ref);
+    qc2_destroy_register(cu_mat);
+
+    /* 5. Controlled-gate cache blocking (all 4 regimes on 14 qubits, dim=16384) */
+    Qc2Register *cb = qc2_create_register(14);
+    /* Regime 1: control < 12, target < 12 (1 -> 5) */
+    qc2_pauli_x(cb, 1);
+    assert_true(qc2_cnot(cb, 1, 5) == 1, "controlled blocking (low,low) succeeds");
+    assert_prob(cb, 5, 1, QC2_1_0, "controlled blocking (1,5) flips Q5");
+    /* Regime 2: control >= 12, target < 12 (13 -> 2) */
+    qc2_reset(cb);
+    qc2_pauli_x(cb, 13);
+    assert_true(qc2_cnot(cb, 13, 2) == 1, "controlled blocking (high,low) succeeds");
+    assert_prob(cb, 2, 1, QC2_1_0, "controlled blocking (13,2) flips Q2");
+    /* Regime 3: control < 12, target >= 12 (2 -> 13) */
+    qc2_reset(cb);
+    qc2_pauli_x(cb, 2);
+    assert_true(qc2_cnot(cb, 2, 13) == 1, "controlled blocking (low,high) succeeds");
+    assert_prob(cb, 13, 1, QC2_1_0, "controlled blocking (2,13) flips Q13");
+    /* Regime 4: control >= 12, target >= 12 (12 -> 13) with controlled-H */
+    qc2_reset(cb);
+    qc2_pauli_x(cb, 12);
+    assert_true(qc2_apply_controlled_1q_matrix(cb, 12, 13, g_h) == 1,
+                "controlled blocking (high,high) CH succeeds");
+    assert_prob(cb, 13, 1, QC2_0_5, "controlled blocking (12,13) CH P(Q13=1)=0.5");
+    qc2_sync_host(cb);
+    size_t idx_c1_t0 = (size_t)1 << 12;
+    size_t idx_c1_t1 = ((size_t)1 << 12) | ((size_t)1 << 13);
+    assert_amp(cb, idx_c1_t0, qc2_cfrom_real(inv_s2), "controlled blocking (12,13) amp |10>");
+    assert_amp(cb, idx_c1_t1, qc2_cfrom_real(inv_s2), "controlled blocking (12,13) amp |11>");
+    /* Dirty post-gate qc2_normalize() check (exercises OpenCL GPU scale path) */
+    assert_true(qc2_normalize(cb) == 1, "qc2_normalize on dirty post-gate 14q succeeds");
+    assert_prob(cb, 12, 1, QC2_1_0, "post-normalize Q12 stays |1>");
+    qc2_destroy_register(cb);
+
+    /* 6. OpenMP partial_trace on 13 qubits (dim=8192 >= 4096) */
+    Qc2Register *pt_reg = qc2_create_register(13);
+    qc2_hadamard(pt_reg, 0);
+    qc2_cnot(pt_reg, 0, 12);
+    int traced_11[11];
+    for (int i = 0; i < 11; i++) traced_11[i] = i + 1;
+    const int rem_2[2] = {0, 12};
+    qc2_float *pt_probs = qc2_partial_trace(pt_reg, traced_11, 11, rem_2, 2);
+    assert_true(pt_probs != NULL, "OpenMP partial_trace(13q -> 2q) succeeds");
+    if (pt_probs) {
+        assert_true(QC2_ABS(pt_probs[0] - QC2_0_5) < QC2_TEST_TOLERANCE, "13q PT |00> == 0.5");
+        assert_true(QC2_ABS(pt_probs[1]) < QC2_TEST_TOLERANCE, "13q PT |01> == 0.0");
+        assert_true(QC2_ABS(pt_probs[2]) < QC2_TEST_TOLERANCE, "13q PT |10> == 0.0");
+        assert_true(QC2_ABS(pt_probs[3] - QC2_0_5) < QC2_TEST_TOLERANCE, "13q PT |11> == 0.5");
+        free(pt_probs);
+    }
+    qc2_destroy_register(pt_reg);
 }
 
 int main(void) {

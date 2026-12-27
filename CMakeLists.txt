@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qc2 VERSION 2.1.0 LANGUAGES C CXX)
+project(qc2 VERSION 2.2.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "QC2 only supports 64-bit platforms.")

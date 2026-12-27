@@ -1,4 +1,5 @@
 #include "qc2.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -117,6 +118,45 @@ static void* worker_fn(void *arg) {
 }
 #endif
 
+typedef struct {
+    uint64_t bits;
+    int ok;
+} Qc2RngThreadCtx;
+
+static void run_rng_worker_body(Qc2RngThreadCtx *ctx) {
+    ctx->bits = 0;
+    ctx->ok = 0;
+    Qc2Register *reg = qc2_create_register(1);
+    if (!reg) return;
+    for (int i = 0; i < 64; i++) {
+        qc2_reset(reg);
+        if (!qc2_hadamard(reg, 0)) {
+            qc2_destroy_register(reg);
+            return;
+        }
+        int m = qc2_measure(reg, 0);
+        if (m != 0 && m != 1) {
+            qc2_destroy_register(reg);
+            return;
+        }
+        if (m == 1) ctx->bits |= ((uint64_t)1 << i);
+    }
+    qc2_destroy_register(reg);
+    ctx->ok = 1;
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI rng_worker_fn(LPVOID arg) {
+    run_rng_worker_body((Qc2RngThreadCtx *)arg);
+    return 0;
+}
+#else
+static void* rng_worker_fn(void *arg) {
+    run_rng_worker_body((Qc2RngThreadCtx *)arg);
+    return NULL;
+}
+#endif
+
 int main(void) {
     Qc2ThreadCtx ctx[QC2_THREAD_TEST_COUNT];
 #if defined(_WIN32)
@@ -169,12 +209,74 @@ int main(void) {
         }
     }
 
-    qc2_destroy();
-
     if (!all_ok) {
+        qc2_destroy();
         return 1;
     }
 
-    printf("SUCCESS: All %d threads completed without errors.\n", QC2_THREAD_TEST_COUNT);
+    // Phase 2: secondary threads that do NOT call qc2_init() or qc2_seed()
+    // must still lazy-seed independent RNG sequences.
+    Qc2RngThreadCtx rng_ctx[4];
+#if defined(_WIN32)
+    HANDLE rng_threads[4];
+#else
+    pthread_t rng_threads[4];
+#endif
+    for (int i = 0; i < 4; i++) {
+        rng_ctx[i].bits = 0;
+        rng_ctx[i].ok = 0;
+#if defined(_WIN32)
+        rng_threads[i] = CreateThread(NULL, 0, rng_worker_fn, &rng_ctx[i], 0, NULL);
+        if (!rng_threads[i]) {
+            fprintf(stderr, "Failed to create RNG thread %d\n", i);
+            for (int j = 0; j < i; j++) {
+                WaitForSingleObject(rng_threads[j], INFINITE);
+                CloseHandle(rng_threads[j]);
+            }
+            qc2_destroy();
+            return 1;
+        }
+#else
+        if (pthread_create(&rng_threads[i], NULL, rng_worker_fn, &rng_ctx[i]) != 0) {
+            fprintf(stderr, "Failed to create RNG thread %d\n", i);
+            for (int j = 0; j < i; j++) {
+                pthread_join(rng_threads[j], NULL);
+            }
+            qc2_destroy();
+            return 1;
+        }
+#endif
+    }
+    int rng_ok = 1;
+    for (int i = 0; i < 4; i++) {
+#if defined(_WIN32)
+        WaitForSingleObject(rng_threads[i], INFINITE);
+        CloseHandle(rng_threads[i]);
+#else
+        pthread_join(rng_threads[i], NULL);
+#endif
+        if (!rng_ctx[i].ok) rng_ok = 0;
+    }
+    if (!rng_ok) {
+        fprintf(stderr, "[FAIL] Lazy per-thread RNG worker failed\n");
+        qc2_destroy();
+        return 1;
+    }
+    int all_same = 1;
+    for (int i = 1; i < 4; i++) {
+        if (rng_ctx[i].bits != rng_ctx[0].bits) {
+            all_same = 0;
+            break;
+        }
+    }
+    if (all_same) {
+        fprintf(stderr, "[FAIL] All 4 secondary threads produced identical RNG sequences\n");
+        qc2_destroy();
+        return 1;
+    }
+
+    qc2_destroy();
+
+    printf("SUCCESS: All %d threads completed without errors (lazy per-thread RNG verified).\n", QC2_THREAD_TEST_COUNT);
     return 0;
 }

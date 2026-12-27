@@ -1,4 +1,4 @@
-// QC v2.0
+// QC2
 // This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later version.
 // This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
@@ -39,6 +39,7 @@ static int qc2_initialized = 0;
 typedef uint64_t qc2_rng_u64;
 
 // -- Randomness --
+static uint64_t qc2_rng_thread_seq = 0;
 static QC2_THREAD_LOCAL qc2_rng_u64 qc2_rng_state = 88172645463325252ULL; // Default non-zero seed (Thread Local)
 static QC2_THREAD_LOCAL int qc2_rng_seeded = 0;
 
@@ -51,8 +52,25 @@ static qc2_rng_u64 qc2_xorshift64(void) {
     return qc2_rng_state = x;
 }
 
+static void qc2_ensure_rng_seeded(void) {
+    if (qc2_rng_seeded) return;
+    qc2_lock();
+    uint64_t seq = ++qc2_rng_thread_seq;
+    qc2_unlock();
+    uint64_t z = ((uint64_t)time(NULL) ^ (uint64_t)(uintptr_t)&qc2_rng_state) +
+                 (seq * 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    z = z ^ (z >> 31);
+    if (z == 0) z = 123456789ULL;
+    qc2_rng_state = z;
+    qc2_rng_seeded = 1;
+    qc2_xorshift64();
+}
+
 // Generate qc2_float strictly in [0, 1)
 static qc2_float qc2_rand_float(void) {
+    qc2_ensure_rng_seeded();
     qc2_rng_u64 r = qc2_xorshift64();
 
     #if defined(QC2_USE_FLOAT)
@@ -207,9 +225,7 @@ qc2_float qc2_internal_fast_cos(qc2_float theta) {
 
 // -- Init/Destroy --
 int qc2_init(void) {
-    if (!qc2_rng_seeded) {
-        qc2_seed((unsigned)time(NULL) ^ (unsigned)(uintptr_t)&qc2_rng_state);
-    }
+    qc2_ensure_rng_seeded();
 
     qc2_lock();
     if (qc2_initialized) {
@@ -335,7 +351,7 @@ void qc2_print_state(Qc2Register *reg) {
         qc2_complex amp = reg->amplitudes[i];
         if (QC2_CABS(amp) > QC2_PRINT_THRESHOLD) {
             printf("|%zu>: %.3" QC2_FMT " + %.3" QC2_FMT "i (prob: %.3" QC2_FMT ")\n",
-                    i, QC2_CREAL(amp), QC2_CIMAG(amp), QC2_CABS(amp)*QC2_CABS(amp));
+                    i, QC2_CREAL(amp), QC2_CIMAG(amp), qc2_cnorm2(amp));
         }
     }
 }
@@ -368,8 +384,7 @@ static qc2_float get_prob_bit(const Qc2Register *reg, int target_qubit, int bit_
             size_t i = (size_t)omp_i;
             int is_one = (i & bit) != 0;
             if (is_one == bit_val) {
-                qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-                local_prob += mag * mag;
+                local_prob += qc2_cnorm2(reg->amplitudes[i]);
             }
         }
         #pragma omp critical
@@ -379,8 +394,7 @@ static qc2_float get_prob_bit(const Qc2Register *reg, int target_qubit, int bit_
     for (size_t i = 0; i < reg->dim; i++) {
         int is_one = (i & bit) != 0;
         if (is_one == bit_val) {
-            qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-            prob += mag * mag;
+            prob += qc2_cnorm2(reg->amplitudes[i]);
         }
     }
     #endif
@@ -398,7 +412,33 @@ qc2_float qc2_get_prob_zero(const Qc2Register *reg, int target_qubit) {
 int qc2_measure(Qc2Register *reg, int target_qubit) {
     if (!reg || target_qubit < 0 || target_qubit >= reg->n_qubits) return -1;
     #if defined(QC2_USE_OPENCL)
-    qc2_internal_sync_to_host(reg);
+    if (reg->device_dirty) {
+        qc2_float gpu_p0 = QC2_0_0;
+        qc2_float gpu_p1 = QC2_0_0;
+        if (qc2_internal_prob_bit_opencl(reg, target_qubit, 0, &gpu_p0) &&
+            qc2_internal_prob_bit_opencl(reg, target_qubit, 1, &gpu_p1)) {
+            qc2_float gpu_total = gpu_p0 + gpu_p1;
+            if (gpu_total <= QC2_EPSILON) return -1;
+
+            int gpu_result;
+            if (gpu_p1 <= QC2_0_0) {
+                gpu_result = 0;
+            } else if (gpu_p0 <= QC2_0_0) {
+                gpu_result = 1;
+            } else {
+                qc2_float prob1 = gpu_p1 / gpu_total;
+                qc2_float r = qc2_rand_float();
+                gpu_result = (r < prob1) ? 1 : 0;
+            }
+
+            qc2_float gpu_denom = (gpu_result == 1) ? gpu_p1 : gpu_p0;
+            qc2_float gpu_norm = (gpu_denom > QC2_0_0) ? (QC2_1_0 / QC2_SQRT(gpu_denom)) : QC2_0_0;
+            if (qc2_internal_collapse_measure_opencl(reg, target_qubit, gpu_result, gpu_norm)) {
+                return gpu_result;
+            }
+        }
+        qc2_internal_sync_to_host(reg);
+    }
     #endif
 
     size_t bit = 1ULL << target_qubit;
@@ -415,8 +455,7 @@ int qc2_measure(Qc2Register *reg, int target_qubit) {
         #pragma omp for nowait
         for (omp_i = 0; omp_i < omp_n; omp_i++) {
             size_t i = (size_t)omp_i;
-            qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-            qc2_float p = mag * mag;
+            qc2_float p = qc2_cnorm2(reg->amplitudes[i]);
             if ((i & bit) != 0) local_p1 += p;
             else                local_p0 += p;
         }
@@ -428,8 +467,7 @@ int qc2_measure(Qc2Register *reg, int target_qubit) {
     }
     #else
     for (size_t i = 0; i < reg->dim; i++) {
-        qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-        qc2_float p = mag * mag;
+        qc2_float p = qc2_cnorm2(reg->amplitudes[i]);
         if ((i & bit) != 0) p1 += p;
         else                p0 += p;
     }
@@ -535,7 +573,20 @@ int qc2_normalize(Qc2Register *reg) {
     if (!reg) return 0;
 
     #if defined(QC2_USE_OPENCL)
-    qc2_internal_sync_to_host(reg);
+    if (reg->device_dirty) {
+        qc2_float gpu_p0 = QC2_0_0;
+        qc2_float gpu_p1 = QC2_0_0;
+        if (qc2_internal_prob_bit_opencl(reg, 0, 0, &gpu_p0) &&
+            qc2_internal_prob_bit_opencl(reg, 0, 1, &gpu_p1)) {
+            qc2_float gpu_total = gpu_p0 + gpu_p1;
+            if (gpu_total <= QC2_EPSILON) return 0;
+            if (QC2_ABS(gpu_total - QC2_1_0) <= QC2_EPSILON) return 1;
+            if (qc2_internal_scale_state_opencl(reg, QC2_1_0 / QC2_SQRT(gpu_total))) {
+                return 1;
+            }
+        }
+        qc2_internal_sync_to_host(reg);
+    }
     #endif
 
     qc2_float total_prob = QC2_0_0;
@@ -548,16 +599,14 @@ int qc2_normalize(Qc2Register *reg) {
         #pragma omp for nowait
         for (omp_i = 0; omp_i < omp_n; omp_i++) {
             size_t i = (size_t)omp_i;
-            qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-            local_prob += mag * mag;
+            local_prob += qc2_cnorm2(reg->amplitudes[i]);
         }
         #pragma omp critical
         total_prob += local_prob;
     }
     #else
     for (size_t i = 0; i < reg->dim; i++) {
-        qc2_float mag = QC2_CABS(reg->amplitudes[i]);
-        total_prob += mag * mag;
+        total_prob += qc2_cnorm2(reg->amplitudes[i]);
     }
     #endif
 
@@ -672,6 +721,47 @@ qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace,
 
     size_t full_dim = reg->dim;
 
+    #if defined(QC2_USE_OPENMP)
+    if (full_dim >= 4096 && reduced_dim <= 65536) {
+        int alloc_failed = 0;
+        #pragma omp parallel
+        {
+            qc2_float *local_probs = (qc2_float*)calloc(reduced_dim, sizeof(qc2_float));
+            if (!local_probs) {
+                #pragma omp critical
+                alloc_failed = 1;
+            } else {
+                long long omp_i;
+                long long omp_n = (long long)full_dim;
+                #pragma omp for nowait
+                for (omp_i = 0; omp_i < omp_n; omp_i++) {
+                    size_t i = (size_t)omp_i;
+                    size_t reduced_idx = 0;
+                    for (int j = 0; j < num_remaining; j++) {
+                        size_t bit = 1ULL << remaining_qubits[j];
+                        if ((i & bit) != 0) {
+                            reduced_idx |= (1ULL << j);
+                        }
+                    }
+                    local_probs[reduced_idx] += qc2_cnorm2(reg->amplitudes[i]);
+                }
+                #pragma omp critical
+                {
+                    for (size_t r = 0; r < reduced_dim; r++) {
+                        probs[r] += local_probs[r];
+                    }
+                }
+                free(local_probs);
+            }
+        }
+        if (alloc_failed) {
+            free(probs);
+            return NULL;
+        }
+        return probs;
+    }
+    #endif
+
     for (size_t i = 0; i < full_dim; i++) {
         size_t reduced_idx = 0;
         for (int j = 0; j < num_remaining; j++) {
@@ -681,8 +771,7 @@ qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace,
             }
         }
 
-        qc2_float prob = QC2_CABS(reg->amplitudes[i]) * QC2_CABS(reg->amplitudes[i]);
-        probs[reduced_idx] += prob;
+        probs[reduced_idx] += qc2_cnorm2(reg->amplitudes[i]);
     }
 
     return probs;

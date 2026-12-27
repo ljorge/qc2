@@ -1,7 +1,7 @@
 # Doxyfile for QC Library
 
 PROJECT_NAME           = "QC2"
-PROJECT_NUMBER         = "2.1.0"
+PROJECT_NUMBER         = "2.2.0"
 PROJECT_BRIEF          = "Quantum Computing Simulation Library"
 
 OUTPUT_DIRECTORY       = bld/doc

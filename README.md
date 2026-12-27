@@ -600,7 +600,7 @@ The library supports seamless switching between precisions via compile-time cons
 
 3. **Trigonometric Caching (Optimized)**: Uses a single shared lookup table (`sin_table`) for both sine and cosine calculations (via $\pi/2$ phase shift), reducing memory usage by 50%.
 
-4. **Compiler Optimization & Cache Blocking**: The build system enables aggressive optimizations (`-O3`, `-march=native`, `-flto`). On CPU, `apply_1q_gate()` uses 4096-amplitude cache blocking (for both low and high qubits), `qc2_hadamard_row()` / `qc2_walsh()` fuse low-qubit Hadamard layers into a single cache-local pass, and `Qc2Gate1Q` / `qc2_fuse_1q()` / `qc2_apply_1q_matrix()` / `qc2_apply_fused_1q_sequence()` fuse consecutive single-qubit gates into one state-vector sweep.
+4. **Compiler Optimization & Cache Blocking**: The build system enables aggressive optimizations (`-O3`, `-march=native`, `-flto`). On CPU, `apply_1q_gate()` and `apply_controlled_gate()` use 4096-amplitude cache blocking (across low/high qubit regimes), `qc2_hadamard_row()` / `qc2_walsh()` fuse low-qubit Hadamard layers into a single cache-local pass, and `Qc2Gate1Q` / `qc2_fuse_1q()` / `qc2_apply_1q_matrix()` / `qc2_apply_fused_1q_sequence()` / `qc2_apply_controlled_1q_matrix()` fuse single-qubit and controlled single-qubit matrices into one state-vector sweep.
 
 ---
 

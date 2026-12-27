@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-27
+
+### Added
+- **Native OpenCL kernels (`QC2_CACHE_VERSION = 3`)**: added `apply_swap_gate`, `apply_iswap_gate`, `collapse_measure_bit`, and `scale_state` kernels so `qc2_swap()`, `qc2_iswap()`, `qc2_measure()`, and `qc2_normalize()` execute directly on GPU when `device_dirty` is set without full state-vector Host↔GPU round-trips.
+- **`qc2_apply_controlled_1q_matrix()` API**: applies an arbitrary finite controlled 2×2 unitary matrix in a single pass, backed by `apply_controlled_gate()`.
+- **Expanded tests**: added controlled-gate cache-blocking coverage (all 4 regimes on 14 qubits), `qc2_apply_controlled_1q_matrix()` checks, dirty `qc2_normalize()`, 13-qubit OpenMP `qc2_partial_trace()`, and a secondary-thread lazy RNG independence test in `tests/thread_safety.c`.
+
 ### Changed
+- **Controlled-gate CPU cache blocking**: `apply_controlled_gate()` now uses 4096-amplitude cache blocking across all 4 `(control, target)` regimes for registers with `dim >= 16384`.
+- **OpenMP `qc2_partial_trace()` & `qc2_cnorm2()`**: parallelized `qc2_partial_trace()` for large registers (`full_dim >= 4096`, `reduced_dim <= 65536`) and replaced `QC2_CABS(z) * QC2_CABS(z)` with `qc2_cnorm2(z)` (`re*re + im*im`) across hot paths.
 - **Exhaustive CI workflow**: made `.github/workflows/ci-exhaustive.yml` a full self-contained superset of `ci.yml` by adding `static-analysis-shared-and-cpp` (`nm` linker namespace check, `cppcheck`, strict Doxygen, and `all shared test-cpp` across `gcc`/`clang` × `FLOAT`/`DOUBLE`/`LONG_DOUBLE`), and split the 2 slow Ubuntu OpenCL PoCL shards (160 combinations each) into 8 shards of 40 combinations (`precision × opencl_version`) for faster wall-clock execution.
+- **Header cleanup**: normalized file header comments from `// QC v2.0` to `// QC2`.
+
+### Fixed
+- **Per-thread lazy RNG seeding**: moved lazy thread-local seeding into `qc2_ensure_rng_seeded()` called from `qc2_rand_float()` and `qc2_init()` using a locked monotonic sequence counter mixed via SplitMix64, preventing secondary threads from sharing the default fixed seed when only `main` calls `qc2_init()`.
+- **Remaining `cppcheck` style warning**: removed the always-true `use_cpu_blocking` variable in `qc2_hadamard_row()` when `QC2_USE_OPENCL` is undefined.
 
 ## [2.1.0] - 2026-12-27
 

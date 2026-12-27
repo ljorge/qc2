@@ -146,7 +146,7 @@ QC2_OBJS = $(OBJ_DIR)/qc2_core.o $(OBJ_DIR)/qc2_gates.o $(OBJ_DIR)/qc2_opencl.o
 QC2_PIC_OBJS = $(OBJ_DIR)/qc2_core.pic.o $(OBJ_DIR)/qc2_gates.pic.o $(OBJ_DIR)/qc2_opencl.pic.o
 
 # Linking & Install Variables
-QC2_VERSION = 2.1.0
+QC2_VERSION = 2.2.0
 QC2_SOVERSION = 2
 LIB_NAME = qc2
 LIB_STATIC = $(LIB_DIR)/lib$(LIB_NAME).a
