@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-27
+
 ### Added
 - **1-qubit gate fusion API**: added `Qc2Gate1Q`, `qc2_fuse_1q()`, `qc2_apply_1q_matrix()`, and `qc2_apply_fused_1q_sequence()` to compose consecutive single-qubit gates into a single state-vector pass (also used in `qc2_measure_basis()` for Y-basis rotation).
+- **`qc2_sqrt_y()` gate**: added the Square-Root of Y gate ($\sqrt{Y} = e^{i\pi/4} R_Y(\pi/2)$) with unit tests verifying matrix amplitudes, $(\sqrt{Y})^2 = Y$, $(\sqrt{Y})^4 = I$, and invalid input handling.
+- **`qc2_cu()`, `qc2_cu2()`, and `qc2_cu3()` gates**: added the universal 4-parameter controlled unitary `qc2_cu(theta, phi, lambda, gamma)` with `qc2_cu2()` and `qc2_cu3()` implemented as 1-line `QC2_API` delegating wrappers, plus unit tests covering phase kickback, `CRZ` equivalence, and non-finite input rejection.
+- **Quantum algorithm verification tests**: added `tests/grover_search.c` (2-qubit exact `P=1.0` and 3-qubit exact `P=121/128`), `tests/qpe_test.c` (4-counting-qubit QPE via `qc2_cp` and `qc2_cu` `lambda`/`gamma` modes), and `tests/teleportation.c` (mid-circuit collapse, conditional Pauli corrections, full amplitude & partial-trace checks), wired into both `Makefile` and `CMakeLists.txt`.
 - **Pearson chi-squared ($\chi^2$) statistical measurement tests**: deterministic tests in `tests/test_suite.c` verifying Born-rule sampling for balanced 1-qubit (`H|0>`), asymmetric 1-qubit (`RY(2π/3)|0>`), and 2-qubit product distributions.
 
 ### Changed
 - **CPU cache blocking**: `apply_1q_gate()` now uses 4096-amplitude cache blocks for large registers (`dim >= 8192`, low and high qubits), and `qc2_hadamard_row()` / `qc2_walsh()` fuse low-qubit Hadamard layers into a single cache-local parallel pass.
+- **Gate alias deduplication & docs**: delegated `qc2_sqrt_z()` to `qc2_phase()` and `qc2_cu1()` to `qc2_cp()`, converted the 5 remaining `#define` aliases (`qc2_i`, `qc2_swap_not`, `qc2_cswap`, `qc2_sqrt_cx`, `qc2_toffoli_gate`) into exported 1-line `QC2_API` wrapper functions (strictly additive, `v2.x` ABI-compatible), and updated alias documentation in `inc/qc2.h` and `README.md`.
 
 ## [2.0.0] - 2026-12-27
 

@@ -648,10 +648,15 @@ int qc2_sqrt_x(Qc2Register *reg, int target_qubit) {
     return apply_1q_gate(reg, target_qubit, sqrt_half, sqrt_half_conj, sqrt_half_conj, sqrt_half);
 }
 
+int qc2_sqrt_y(Qc2Register *reg, int target_qubit) {
+    qc2_float half = QC2_1_0 / QC2_2_0;
+    qc2_complex p = qc2_cmplx(half, half);
+    qc2_complex m = qc2_cmplx(-half, -half);
+    return apply_1q_gate(reg, target_qubit, p, m, p, p);
+}
+
 int qc2_sqrt_z(Qc2Register *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit,
-                         qc2_cfrom_real(QC2_1_0), qc2_cfrom_real(QC2_0_0),
-                         qc2_cfrom_real(QC2_0_0), qc2_cmplx(QC2_0_0, QC2_1_0));
+    return qc2_phase(reg, target_qubit);
 }
 
 int qc2_u1(Qc2Register *reg, int target_qubit, qc2_float lambda) {
@@ -789,11 +794,35 @@ int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta) {
 }
 
 int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda) {
-    if (!isfinite(lambda)) return 0;
-    qc2_complex phase = qc2_cmplx(qc2_internal_fast_cos(lambda), qc2_internal_fast_sin(lambda));
-    return apply_controlled_gate(reg, control, target,
-                                 qc2_cfrom_real(QC2_1_0), qc2_cfrom_real(QC2_0_0),
-                                 qc2_cfrom_real(QC2_0_0), phase);
+    return qc2_cp(reg, control, target, lambda);
+}
+
+int qc2_cu(Qc2Register *reg, int control, int target,
+           qc2_float theta, qc2_float phi, qc2_float lambda, qc2_float gamma) {
+    if (!isfinite(theta) || !isfinite(phi) || !isfinite(lambda) || !isfinite(gamma)) return 0;
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+
+    qc2_complex exp_gamma = qc2_cmplx(qc2_internal_fast_cos(gamma), qc2_internal_fast_sin(gamma));
+    qc2_complex exp_phi = qc2_cmplx(qc2_internal_fast_cos(phi), qc2_internal_fast_sin(phi));
+    qc2_complex exp_lambda = qc2_cmplx(qc2_internal_fast_cos(lambda), qc2_internal_fast_sin(lambda));
+    qc2_complex exp_phi_lambda = qc2_cmul(exp_phi, exp_lambda);
+
+    qc2_complex u00 = qc2_cscale(exp_gamma, cos_ht);
+    qc2_complex u01 = qc2_cscale(qc2_cmul(exp_gamma, exp_lambda), -sin_ht);
+    qc2_complex u10 = qc2_cscale(qc2_cmul(exp_gamma, exp_phi), sin_ht);
+    qc2_complex u11 = qc2_cscale(qc2_cmul(exp_gamma, exp_phi_lambda), cos_ht);
+
+    return apply_controlled_gate(reg, control, target, u00, u01, u10, u11);
+}
+
+int qc2_cu2(Qc2Register *reg, int control, int target, qc2_float phi, qc2_float lambda) {
+    return qc2_cu(reg, control, target, QC2_PI_HALF, phi, lambda, QC2_0_0);
+}
+
+int qc2_cu3(Qc2Register *reg, int control, int target, qc2_float theta, qc2_float phi, qc2_float lambda) {
+    return qc2_cu(reg, control, target, theta, phi, lambda, QC2_0_0);
 }
 
 int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2) {
@@ -1158,6 +1187,26 @@ int qc2_cz_equiv(Qc2Register *reg, int control, int target) {
 }
 
 int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target) {
+    return qc2_ccnot(reg, control1, control2, target);
+}
+
+int qc2_i(Qc2Register *reg, int target_qubit) {
+    return qc2_identity(reg, target_qubit);
+}
+
+int qc2_swap_not(Qc2Register *reg, int target_qubit) {
+    return qc2_sqrt_x(reg, target_qubit);
+}
+
+int qc2_sqrt_cx(Qc2Register *reg, int control, int target) {
+    return qc2_sqrt_cnot(reg, control, target);
+}
+
+int qc2_cswap(Qc2Register *reg, int control, int target1, int target2) {
+    return qc2_fredkin(reg, control, target1, target2);
+}
+
+int qc2_toffoli_gate(Qc2Register *reg, int control1, int control2, int target) {
     return qc2_ccnot(reg, control1, control2, target);
 }
 

@@ -376,6 +376,36 @@ static void test_new_single_qubit_gates(void) {
     assert_prob(r, 0, 1, QC2_1_0, "sqrt(X)^2 = X");
     qc2_destroy_register(r);
 
+    // sqrt(Y) - Square root of Y
+    r = qc2_create_register(1);
+    qc2_sqrt_y(r, 0);
+    assert_amp(r, 0, qc2_cmplx(QC2_0_5, QC2_0_5), "sqrt(Y) on |0> amp[0]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_5, QC2_0_5), "sqrt(Y) on |0> amp[1]");
+    assert_prob(r, 0, 0, QC2_0_5, "sqrt(Y) on |0> P(0)");
+    assert_prob(r, 0, 1, QC2_0_5, "sqrt(Y) on |0> P(1)");
+    qc2_sqrt_y(r, 0);
+    assert_amp(r, 0, qc2_cmplx(QC2_0_0, QC2_0_0), "sqrt(Y)^2 on |0> amp[0]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, QC2_1_0), "sqrt(Y)^2 on |0> = i|1>");
+    assert_prob(r, 0, 1, QC2_1_0, "sqrt(Y)^2 on |0> P(1)");
+    qc2_reset(r);
+    qc2_pauli_x(r, 0);
+    qc2_sqrt_y(r, 0);
+    assert_amp(r, 0, qc2_cmplx(-QC2_0_5, -QC2_0_5), "sqrt(Y) on |1> amp[0]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_5, QC2_0_5), "sqrt(Y) on |1> amp[1]");
+    qc2_sqrt_y(r, 0);
+    assert_amp(r, 0, qc2_cmplx(QC2_0_0, -QC2_1_0), "sqrt(Y)^2 on |1> = -i|0>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, QC2_0_0), "sqrt(Y)^2 on |1> amp[1]");
+    assert_prob(r, 0, 0, QC2_1_0, "sqrt(Y)^2 on |1> P(0)");
+    qc2_reset(r);
+    qc2_hadamard(r, 0);
+    for (int i = 0; i < 4; i++) qc2_sqrt_y(r, 0);
+    qc2_hadamard(r, 0);
+    assert_prob(r, 0, 0, QC2_1_0, "sqrt(Y)^4 = I on |+>");
+    assert_true(qc2_sqrt_y(NULL, 0) == 0, "qc2_sqrt_y(NULL, 0) == 0");
+    assert_true(qc2_sqrt_y(r, -1) == 0, "qc2_sqrt_y(r, -1) == 0");
+    assert_true(qc2_sqrt_y(r, 1) == 0, "qc2_sqrt_y(r, 1) == 0");
+    qc2_destroy_register(r);
+
     // sqrt(Z) - Square root of Z (equivalent to S gate)
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
@@ -551,6 +581,11 @@ static void test_controlled_gates_new(void) {
     r = qc2_create_register(2);
     qc2_pauli_x(r, 0);
     qc2_hadamard(r, 1);
+    qc2_cu1(r, 0, 1, QC2_PI_HALF);
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "CU1(PI/2) on |1+> amp[3] matches CP");
+    qc2_reset(r);
+    qc2_pauli_x(r, 0);
+    qc2_hadamard(r, 1);
     qc2_cu1(r, 0, 1, QC2_PI);
     qc2_hadamard(r, 1);
     assert_prob(r, 1, 1, QC2_1_0, "CU1(PI) acts as CZ");
@@ -559,6 +594,68 @@ static void test_controlled_gates_new(void) {
     qc2_cu1(r, 0, 1, QC2_PI);
     qc2_hadamard(r, 1);
     assert_prob(r, 1, 0, QC2_1_0, "CU1 control=0 leaves target unchanged");
+    qc2_destroy_register(r);
+
+    // CU2 (wrapper delegating to CU(PI/2, phi, lambda, 0))
+    r = qc2_create_register(2);
+    qc2_pauli_x(r, 0);
+    qc2_cu2(r, 0, 1, QC2_0_0, QC2_PI);
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "CU2(0, PI) on |10> amp[1] = 1/sqrt(2)");
+    assert_amp(r, 3, qc2_cfrom_real(inv_s2), "CU2(0, PI) on |10> amp[3] = 1/sqrt(2)");
+    qc2_reset(r);
+    qc2_pauli_x(r, 0);
+    qc2_cu2(r, 0, 1, QC2_PI_HALF, QC2_PI);
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "CU2(PI/2, PI) on |10> amp[1] = 1/sqrt(2)");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "CU2(PI/2, PI) on |10> amp[3] = i/sqrt(2)");
+    qc2_reset(r);
+    qc2_cu2(r, 0, 1, QC2_PI_HALF, QC2_PI);
+    assert_prob(r, 1, 0, QC2_1_0, "CU2 control=0 leaves target unchanged");
+    qc2_destroy_register(r);
+
+    // CU3 (wrapper delegating to CU(theta, phi, lambda, 0))
+    r = qc2_create_register(2);
+    qc2_pauli_x(r, 0);
+    qc2_cu3(r, 0, 1, QC2_PI, QC2_0_0, QC2_PI);
+    assert_prob(r, 1, 1, QC2_1_0, "CU3(PI, 0, PI) acts as CNOT");
+    assert_amp(r, 3, qc2_cfrom_real(QC2_1_0), "CU3(PI, 0, PI) on |10> amp[3] = 1");
+    qc2_reset(r);
+    qc2_pauli_x(r, 0);
+    qc2_cu3(r, 0, 1, QC2_PI_HALF, QC2_0_0, QC2_PI);
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "CU3(PI/2, 0, PI) on |10> amp[1] = 1/sqrt(2)");
+    assert_amp(r, 3, qc2_cfrom_real(inv_s2), "CU3(PI/2, 0, PI) on |10> amp[3] = 1/sqrt(2)");
+    qc2_reset(r);
+    qc2_pauli_x(r, 0);
+    qc2_hadamard(r, 1);
+    qc2_cu3(r, 0, 1, QC2_0_0, QC2_0_0, QC2_PI_HALF);
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "CU3(0, 0, PI/2) on |1+> matches CU1(PI/2)");
+    qc2_reset(r);
+    qc2_cu3(r, 0, 1, QC2_PI, QC2_0_0, QC2_PI);
+    assert_prob(r, 1, 0, QC2_1_0, "CU3 control=0 leaves target unchanged");
+    qc2_destroy_register(r);
+
+    // CU (4-parameter universal controlled unitary with gamma phase kickback)
+    r = qc2_create_register(2);
+    qc2_hadamard(r, 0);
+    qc2_cu(r, 0, 1, QC2_0_0, QC2_0_0, QC2_0_0, QC2_PI);
+    qc2_hadamard(r, 0);
+    assert_prob(r, 0, 1, QC2_1_0, "CU(0,0,0,PI) phase kickback flips Q0");
+    assert_amp(r, 1, qc2_cfrom_real(QC2_1_0), "CU(0,0,0,PI) phase kickback amp[1] = 1");
+    qc2_reset(r);
+    Qc2Register *r_ref = qc2_create_register(2);
+    qc2_hadamard(r, 0);
+    qc2_hadamard(r, 1);
+    qc2_hadamard(r_ref, 0);
+    qc2_hadamard(r_ref, 1);
+    qc2_cu(r, 0, 1, QC2_0_0, QC2_0_0, QC2_PI_HALF, -QC2_PI_QUARTER);
+    qc2_crz(r_ref, 0, 1, QC2_PI_HALF);
+    assert_true(QC2_ABS(qc2_fidelity(r, r_ref) - QC2_1_0) < QC2_TEST_TOLERANCE,
+                "CU(0,0,PI/2,-PI/4) matches CRZ(PI/2) fidelity == 1.0");
+    assert_amp(r, 1, r_ref->amplitudes[1], "CU matches CRZ(PI/2) amp[1]");
+    assert_amp(r, 3, r_ref->amplitudes[3], "CU matches CRZ(PI/2) amp[3]");
+    assert_true(qc2_cu(r, 0, 0, QC2_0_0, QC2_0_0, QC2_0_0, QC2_0_0) == 0, "qc2_cu(0, 0) == 0");
+    assert_true(qc2_cu2(r, 0, 0, QC2_0_0, QC2_0_0) == 0, "qc2_cu2(0, 0) == 0");
+    assert_true(qc2_cu3(r, 0, 0, QC2_0_0, QC2_0_0, QC2_0_0) == 0, "qc2_cu3(0, 0) == 0");
+    qc2_destroy_register(r_ref);
     qc2_destroy_register(r);
 
     // CZ_EQUIV
@@ -963,28 +1060,33 @@ static void test_lifecycle_and_aliases(void) {
     assert_true(same, "qc2_seed(42) reproduces identical 16-shot sequence");
     qc2_destroy_register(r);
 
-    // Macro aliases
+    // Exported gate alias wrapper functions
     r = qc2_create_register(3);
-    qc2_i(r, 0);
+    int (*fn_i)(Qc2Register *, int) = qc2_i;
+    assert_true(fn_i(r, 0) == 1, "Alias qc2_i callable via function pointer");
     assert_prob(r, 0, 0, QC2_1_0, "Alias qc2_i leaves |0> unchanged");
-    qc2_swap_not(r, 0);
-    qc2_swap_not(r, 0);
+    int (*fn_swap_not)(Qc2Register *, int) = qc2_swap_not;
+    fn_swap_not(r, 0);
+    fn_swap_not(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "Alias qc2_swap_not^2 = X");
     qc2_reset(r);
     qc2_pauli_x(r, 0);
-    qc2_sqrt_cx(r, 0, 1);
-    qc2_sqrt_cx(r, 0, 1);
+    int (*fn_sqrt_cx)(Qc2Register *, int, int) = qc2_sqrt_cx;
+    fn_sqrt_cx(r, 0, 1);
+    fn_sqrt_cx(r, 0, 1);
     assert_prob(r, 1, 1, QC2_1_0, "Alias qc2_sqrt_cx^2 = CNOT");
     qc2_reset(r);
     qc2_pauli_x(r, 0);
     qc2_pauli_x(r, 2);
-    qc2_cswap(r, 0, 1, 2);
+    int (*fn_cswap)(Qc2Register *, int, int, int) = qc2_cswap;
+    fn_cswap(r, 0, 1, 2);
     assert_prob(r, 1, 1, QC2_1_0, "Alias qc2_cswap swaps Q2->Q1");
     assert_prob(r, 2, 0, QC2_1_0, "Alias qc2_cswap swaps Q2->Q1 (Q2=0)");
     qc2_reset(r);
     qc2_pauli_x(r, 0);
     qc2_pauli_x(r, 1);
-    qc2_toffoli_gate(r, 0, 1, 2);
+    int (*fn_toffoli_gate)(Qc2Register *, int, int, int) = qc2_toffoli_gate;
+    fn_toffoli_gate(r, 0, 1, 2);
     assert_prob(r, 2, 1, QC2_1_0, "Alias qc2_toffoli_gate (110 -> 111)");
     qc2_destroy_register(r);
 }
@@ -1006,6 +1108,15 @@ static void test_edge_cases_and_safety(void) {
     assert_true(qc2_cry(r, 0, 1, (qc2_float)INFINITY) == 0, "qc2_cry(INF) == 0");
     assert_true(qc2_crz(r, 0, 1, (qc2_float)NAN) == 0, "qc2_crz(NAN) == 0");
     assert_true(qc2_cu1(r, 0, 1, (qc2_float)INFINITY) == 0, "qc2_cu1(INF) == 0");
+    assert_true(qc2_cu2(r, 0, 1, (qc2_float)NAN, QC2_0_0) == 0, "qc2_cu2(NAN, 0) == 0");
+    assert_true(qc2_cu2(r, 0, 1, QC2_0_0, (qc2_float)INFINITY) == 0, "qc2_cu2(0, INF) == 0");
+    assert_true(qc2_cu3(r, 0, 1, (qc2_float)NAN, QC2_0_0, QC2_0_0) == 0, "qc2_cu3(NAN, 0, 0) == 0");
+    assert_true(qc2_cu3(r, 0, 1, QC2_0_0, (qc2_float)INFINITY, QC2_0_0) == 0, "qc2_cu3(0, INF, 0) == 0");
+    assert_true(qc2_cu3(r, 0, 1, QC2_0_0, QC2_0_0, (qc2_float)-INFINITY) == 0, "qc2_cu3(0, 0, -INF) == 0");
+    assert_true(qc2_cu(r, 0, 1, (qc2_float)NAN, QC2_0_0, QC2_0_0, QC2_0_0) == 0, "qc2_cu(NAN, 0, 0, 0) == 0");
+    assert_true(qc2_cu(r, 0, 1, QC2_0_0, (qc2_float)NAN, QC2_0_0, QC2_0_0) == 0, "qc2_cu(0, NAN, 0, 0) == 0");
+    assert_true(qc2_cu(r, 0, 1, QC2_0_0, QC2_0_0, (qc2_float)INFINITY, QC2_0_0) == 0, "qc2_cu(0, 0, INF, 0) == 0");
+    assert_true(qc2_cu(r, 0, 1, QC2_0_0, QC2_0_0, QC2_0_0, (qc2_float)-INFINITY) == 0, "qc2_cu(0, 0, 0, -INF) == 0");
     assert_true(qc2_rxx(r, 0, 1, (qc2_float)INFINITY) == 0, "qc2_rxx(INF) == 0");
     assert_true(qc2_ryy(r, 0, 1, (qc2_float)NAN) == 0, "qc2_ryy(NAN) == 0");
     assert_true(qc2_rzz(r, 0, 1, (qc2_float)INFINITY) == 0, "qc2_rzz(INF) == 0");

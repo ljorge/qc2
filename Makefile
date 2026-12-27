@@ -146,7 +146,7 @@ QC2_OBJS = $(OBJ_DIR)/qc2_core.o $(OBJ_DIR)/qc2_gates.o $(OBJ_DIR)/qc2_opencl.o
 QC2_PIC_OBJS = $(OBJ_DIR)/qc2_core.pic.o $(OBJ_DIR)/qc2_gates.pic.o $(OBJ_DIR)/qc2_opencl.pic.o
 
 # Linking & Install Variables
-QC2_VERSION = 2.0.0
+QC2_VERSION = 2.1.0
 QC2_SOVERSION = 2
 LIB_NAME = qc2
 LIB_STATIC = $(LIB_DIR)/lib$(LIB_NAME).a
@@ -279,6 +279,18 @@ $(TEST_BIN_DIR)/qft_test: tests/qft_test.c $(LIB_STATIC)
 	@$(MKDIR) $(TEST_BIN_DIR)
 	$(CC) $(CFLAGS) tests/qft_test.c $(LIB_STATIC) -o $@ $(LDFLAGS)
 
+$(TEST_BIN_DIR)/grover_search: tests/grover_search.c $(LIB_STATIC)
+	@$(MKDIR) $(TEST_BIN_DIR)
+	$(CC) $(CFLAGS) tests/grover_search.c $(LIB_STATIC) -o $@ $(LDFLAGS)
+
+$(TEST_BIN_DIR)/qpe_test: tests/qpe_test.c $(LIB_STATIC)
+	@$(MKDIR) $(TEST_BIN_DIR)
+	$(CC) $(CFLAGS) tests/qpe_test.c $(LIB_STATIC) -o $@ $(LDFLAGS)
+
+$(TEST_BIN_DIR)/teleportation: tests/teleportation.c $(LIB_STATIC)
+	@$(MKDIR) $(TEST_BIN_DIR)
+	$(CC) $(CFLAGS) tests/teleportation.c $(LIB_STATIC) -o $@ $(LDFLAGS)
+
 ifeq ($(OS),Windows_NT)
     THREAD_FLAGS =
 else
@@ -289,7 +301,7 @@ $(TEST_BIN_DIR)/thread_safety: tests/thread_safety.c $(LIB_STATIC)
 	@$(MKDIR) $(TEST_BIN_DIR)
 	$(CC) $(CFLAGS) $(THREAD_FLAGS) tests/thread_safety.c $(LIB_STATIC) -o $@ $(LDFLAGS) $(THREAD_FLAGS)
 
-test: $(TEST_BIN_DIR)/test_suite $(TEST_BIN_DIR)/bell_state $(TEST_BIN_DIR)/ghz_state $(TEST_BIN_DIR)/bv_algorithm $(TEST_BIN_DIR)/dj_algorithm $(TEST_BIN_DIR)/qft_test $(TEST_BIN_DIR)/thread_safety $(TEST_BIN_DIR)/qml_real
+test: $(TEST_BIN_DIR)/test_suite $(TEST_BIN_DIR)/bell_state $(TEST_BIN_DIR)/ghz_state $(TEST_BIN_DIR)/bv_algorithm $(TEST_BIN_DIR)/dj_algorithm $(TEST_BIN_DIR)/qft_test $(TEST_BIN_DIR)/grover_search $(TEST_BIN_DIR)/qpe_test $(TEST_BIN_DIR)/teleportation $(TEST_BIN_DIR)/thread_safety $(TEST_BIN_DIR)/qml_real
 	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/test_suite *****************"
 	./$(TEST_BIN_DIR)/test_suite
 	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/bell_state *****************"
@@ -302,6 +314,12 @@ test: $(TEST_BIN_DIR)/test_suite $(TEST_BIN_DIR)/bell_state $(TEST_BIN_DIR)/ghz_
 	./$(TEST_BIN_DIR)/dj_algorithm 8
 	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/qft_test (6 Qubits) ********"
 	./$(TEST_BIN_DIR)/qft_test 6
+	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/grover_search *************"
+	./$(TEST_BIN_DIR)/grover_search
+	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/qpe_test ******************"
+	./$(TEST_BIN_DIR)/qpe_test
+	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/teleportation *************"
+	./$(TEST_BIN_DIR)/teleportation
 	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/thread_safety **************"
 	./$(TEST_BIN_DIR)/thread_safety
 	@$(ECHO) "***************** ./$(TEST_BIN_DIR)/qml_real ***********************"

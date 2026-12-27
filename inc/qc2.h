@@ -840,9 +840,23 @@ QC2_API int qc2_identity(Qc2Register *reg, int target_qubit);
 QC2_API int qc2_sqrt_x(Qc2Register *reg, int target_qubit);
 
 /**
+ * @brief Applies the Square-Root of Y gate (√Y) to a target qubit.
+ *
+ * Satisfies (√Y)^2 = Y and equals exp(iπ/4) * RY(π/2).
+ * Matrix:
+ * │ (1+i)/2  -(1+i)/2 │
+ * │ (1+i)/2   (1+i)/2 │
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param target_qubit Index of the target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_sqrt_y(Qc2Register *reg, int target_qubit);
+
+/**
  * @brief Applies the Square-Root of Z gate (√Z) to a target qubit.
  *
- * Equivalent to the Phase (S) gate, since S^2 = Z.
+ * Alias wrapper delegating to qc2_phase() (S gate), since S^2 = Z.
  * Matrix:
  * │ 1  0 │
  * │ 0  i │
@@ -886,7 +900,8 @@ QC2_API int qc2_u2(Qc2Register *reg, int target_qubit, qc2_float phi, qc2_float 
 /**
  * @brief Applies the Phase gate (P) to a target qubit.
  *
- * Equivalent to T^2. Rotates phase by π/2 around Z axis.
+ * Alias wrapper delegating to qc2_phase() (fixed π/2 phase gate S,
+ * distinct from parametric qc2_u1() and qc2_cp()). Equivalent to T^2.
  * Matrix:
  * │ 1  0 │
  * │ 0  i │
@@ -1043,7 +1058,7 @@ QC2_API int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta);
 /**
  * @brief Applies the Controlled-U1 (CU1) gate.
  *
- * Applies U1(lambda) to target if control is |1>.
+ * Alias wrapper delegating to qc2_cp(). Applies U1(lambda) to target if control is |1>.
  * Matrix:
  * │ 1  0  0    0    │
  * │ 0  1  0    0    │
@@ -1057,6 +1072,71 @@ QC2_API int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta);
  * @return 1 on success, 0 on failure.
  */
 QC2_API int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda);
+
+/**
+ * @brief Applies the general 4-parameter Controlled-U (CU) gate.
+ *
+ * Applies exp(i*gamma) * U3(theta, phi, lambda) to target if control is |1>.
+ * Including gamma is required for universality over controlled single-qubit
+ * unitaries, since global phase on the target becomes an observable relative
+ * phase on the control qubit.
+ * Matrix:
+ * │ 1  0          0                        0               │
+ * │ 0  1          0                        0               │
+ * │ 0  0   e^(iγ)·cos(θ/2)        -e^(i(γ+λ))·sin(θ/2)     │
+ * │ 0  0   e^(i(γ+φ))·sin(θ/2)   e^(i(γ+φ+λ))·cos(θ/2)     │
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target Index of the target qubit.
+ * @param theta Rotation angle in radians.
+ * @param phi Phase parameter in radians.
+ * @param lambda Phase parameter in radians.
+ * @param gamma Global phase parameter on the controlled block, in radians.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_cu(Qc2Register *reg, int control, int target,
+                   qc2_float theta, qc2_float phi, qc2_float lambda, qc2_float gamma);
+
+/**
+ * @brief Applies the Controlled-U2 (CU2) gate.
+ *
+ * Alias wrapper delegating to qc2_cu(reg, control, target, QC2_PI_HALF, phi, lambda, QC2_0_0).
+ * Matrix:
+ * │ 1  0      0              0        │
+ * │ 0  1      0              0        │
+ * │ 0  0    1/√2        -e^(iλ)/√2    │
+ * │ 0  0  e^(iφ)/√2   e^(i(φ+λ))/√2   │
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target Index of the target qubit.
+ * @param phi Phase parameter in radians.
+ * @param lambda Phase parameter in radians.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_cu2(Qc2Register *reg, int control, int target, qc2_float phi, qc2_float lambda);
+
+/**
+ * @brief Applies the Controlled-U3 (CU3) gate.
+ *
+ * Alias wrapper delegating to qc2_cu(reg, control, target, theta, phi, lambda, QC2_0_0).
+ * Matrix:
+ * │ 1  0        0                       0            │
+ * │ 0  1        0                       0            │
+ * │ 0  0     cos(θ/2)         -e^(iλ)·sin(θ/2)       │
+ * │ 0  0   e^(iφ)·sin(θ/2)   e^(i(φ+λ))·cos(θ/2)     │
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target Index of the target qubit.
+ * @param theta Rotation angle in radians.
+ * @param phi Phase parameter in radians.
+ * @param lambda Phase parameter in radians.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_cu3(Qc2Register *reg, int control, int target,
+                    qc2_float theta, qc2_float phi, qc2_float lambda);
 
 /**
  * @brief Applies the iSWAP gate.
@@ -1169,7 +1249,7 @@ QC2_API int qc2_ecr(Qc2Register *reg, int qubit1, int qubit2);
 /**
  * @brief Applies CZ equivalent gate.
  *
- * Applies CZ gate (equivalent to qc2_cz).
+ * Alias wrapper delegating to qc2_cz().
  * Matrix:
  * │ 1  0  0  0 │
  * │ 0  1  0  0 │
@@ -1274,9 +1354,9 @@ QC2_API int qc2_ccz(Qc2Register *reg, int control1, int control2, int target);
 QC2_API int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float theta);
 
 /**
- * @brief Applies the Toffoli gate - alias for compatibility.
+ * @brief Applies the Toffoli gate.
  *
- * Flips the target qubit if both control qubits are |1>.
+ * Alias wrapper delegating to qc2_ccnot(). Flips the target qubit if both control qubits are |1>.
  * Matrix (8x8):
  * │ 1  0  0  0  0  0  0  0 │
  * │ 0  1  0  0  0  0  0  0 │
@@ -1294,6 +1374,68 @@ QC2_API int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc
  * @return 1 on success, 0 on failure.
  */
 QC2_API int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target);
+
+// Gate Alias Wrappers
+
+/**
+ * @brief Applies the Identity gate (I) to a target qubit.
+ *
+ * Alias wrapper delegating to qc2_identity().
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param target_qubit Index of the target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_i(Qc2Register *reg, int target_qubit);
+
+/**
+ * @brief Applies the Square-Root of X gate (√X) to a target qubit.
+ *
+ * Alias wrapper delegating to qc2_sqrt_x().
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param target_qubit Index of the target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_swap_not(Qc2Register *reg, int target_qubit);
+
+/**
+ * @brief Applies the Square-Root of CNOT (√CNOT) gate.
+ *
+ * Alias wrapper delegating to qc2_sqrt_cnot().
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target Index of the target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_sqrt_cx(Qc2Register *reg, int control, int target);
+
+/**
+ * @brief Applies the Fredkin gate (CSWAP).
+ *
+ * Alias wrapper delegating to qc2_fredkin().
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control Index of the control qubit.
+ * @param target1 Index of the first target qubit.
+ * @param target2 Index of the second target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_cswap(Qc2Register *reg, int control, int target1, int target2);
+
+/**
+ * @brief Applies the Toffoli gate (CCNOT).
+ *
+ * Alias wrapper delegating directly to qc2_ccnot().
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param control1 Index of the first control qubit.
+ * @param control2 Index of the second control qubit.
+ * @param target Index of the target qubit.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_toffoli_gate(Qc2Register *reg, int control1, int control2, int target);
 
 // Advanced Measurements
 
@@ -1388,13 +1530,5 @@ QC2_API Qc2Register* qc2_copy(const Qc2Register *reg);
 #if defined(__cplusplus)
 }
 #endif
-
-// Aliases
-
-#define qc2_i                 qc2_identity
-#define qc2_swap_not          qc2_sqrt_x
-#define qc2_cswap             qc2_fredkin
-#define qc2_sqrt_cx           qc2_sqrt_cnot
-#define qc2_toffoli_gate      qc2_toffoli
 
 #endif // QC2_H

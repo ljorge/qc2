@@ -95,10 +95,11 @@ All gates operate on the register and take the target qubit index(es) as argumen
 | `qc2_rz(reg, qubit, theta)` | Rotation Z | `qc2_rz(reg, 0, 3.14159);` |
 | `qc2_u3(reg, qubit, theta, phi, lambda)` | U3 gate | `qc2_u3(reg, 0, 1.0, 0.5, 0.25);` |
 | `qc2_sqrt_x(reg, qubit)` | Square-root X (√X) | `qc2_sqrt_x(reg, 0);` |
-| `qc2_sqrt_z(reg, qubit)` | Square-root Z (√Z) | `qc2_sqrt_z(reg, 0);` |
+| `qc2_sqrt_y(reg, qubit)` | Square-root Y (√Y) | `qc2_sqrt_y(reg, 0);` |
+| `qc2_sqrt_z(reg, qubit)` | Square-root Z (√Z, alias for `qc2_phase`) | `qc2_sqrt_z(reg, 0);` |
 | `qc2_u1(reg, qubit, lambda)` | Phase rotation U1 | `qc2_u1(reg, 0, 3.14159);` |
 | `qc2_u2(reg, qubit, phi, lambda)` | U2 gate | `qc2_u2(reg, 0, 0.0, 1.57);` |
-| `qc2_p(reg, qubit)` | Phase gate (P) | `qc2_p(reg, 0);` |
+| `qc2_p(reg, qubit)` | Phase gate (P, alias for `qc2_phase`) | `qc2_p(reg, 0);` |
 | `qc2_p_dagger(reg, qubit)` | Phase dagger (P†) | `qc2_p_dagger(reg, 0);` |
 | `qc2_hadamard_row(reg, first_qubit, num_qubits)` | Hadamard on a contiguous range of qubits | `qc2_hadamard_row(reg, 0, 2);` |
 | `qc2_walsh(reg)` | Walsh-Hadamard transform (H on all qubits) | `qc2_walsh(reg);` |
@@ -117,7 +118,10 @@ All gates operate on the register and take the target qubit index(es) as argumen
 | `qc2_crx(reg, control, target, theta)` | Controlled-RX (CRX) | `qc2_crx(reg, 0, 1, 3.14159);` |
 | `qc2_cry(reg, control, target, theta)` | Controlled-RY (CRY) | `qc2_cry(reg, 0, 1, 3.14159);` |
 | `qc2_crz(reg, control, target, theta)` | Controlled-RZ (CRZ) | `qc2_crz(reg, 0, 1, 3.14159);` |
-| `qc2_cu1(reg, control, target, lambda)` | Controlled-U1 (CU1) | `qc2_cu1(reg, 0, 1, 3.14159);` |
+| `qc2_cu1(reg, control, target, lambda)` | Controlled-U1 (CU1, alias for `qc2_cp`) | `qc2_cu1(reg, 0, 1, 3.14159);` |
+| `qc2_cu(reg, control, target, theta, phi, lambda, gamma)` | Controlled-U (universal 4-parameter) | `qc2_cu(reg, 0, 1, 1.0, 0.5, 0.25, 0.0);` |
+| `qc2_cu2(reg, control, target, phi, lambda)` | Controlled-U2 (CU2, alias for `qc2_cu`) | `qc2_cu2(reg, 0, 1, 0.0, 1.57);` |
+| `qc2_cu3(reg, control, target, theta, phi, lambda)` | Controlled-U3 (CU3, alias for `qc2_cu`) | `qc2_cu3(reg, 0, 1, 1.0, 0.5, 0.25);` |
 | `qc2_swap(reg, q1, q2)` | SWAP | `qc2_swap(reg, 0, 1);` |
 | `qc2_iswap(reg, q1, q2)` | iSWAP | `qc2_iswap(reg, 0, 1);` |
 | `qc2_sqrt_cnot(reg, control, target)` | Square-root CNOT (√CNOT) | `qc2_sqrt_cnot(reg, 0, 1);` |
@@ -155,17 +159,24 @@ All gates operate on the register and take the target qubit index(es) as argumen
 | `qc2_partial_trace(reg, trace_q, n, remain_q, m)` | Compute partial trace probabilities (caller must free) | `qc2_float* probs = qc2_partial_trace(reg, tq, 1, rq, 2); free(probs);` |
 | `qc2_copy(reg)` | Create a copy of a quantum register (caller must qc2_destroy_register) | `Qc2Register* copy = qc2_copy(reg); qc2_destroy_register(copy);` |
 
-### Aliases (Lowercase)
+### Gate Alias Wrappers
 
-For compatibility, lowercase macro aliases are provided (`qc2_p`, `qc2_cz_equiv`, and `qc2_toffoli` are provided as wrapper functions):
+All gate aliases are exported as 1-line `QC2_API` wrapper functions (no `#define` macros) for ABI/FFI compatibility, debugger visibility, and C/C++ scope safety:
 
-```c
-#define qc2_i               qc2_identity
-#define qc2_swap_not        qc2_sqrt_x
-#define qc2_cswap           qc2_fredkin
-#define qc2_sqrt_cx         qc2_sqrt_cnot
-#define qc2_toffoli_gate    qc2_toffoli
-```
+| Alias Function | Delegates To |
+| -------------- | ------------ |
+| `qc2_i(reg, target)` | `qc2_identity()` |
+| `qc2_p(reg, target)` | `qc2_phase()` |
+| `qc2_sqrt_z(reg, target)` | `qc2_phase()` |
+| `qc2_swap_not(reg, target)` | `qc2_sqrt_x()` |
+| `qc2_cu1(reg, control, target, lambda)` | `qc2_cp()` |
+| `qc2_cu2(reg, control, target, phi, lambda)` | `qc2_cu()` (`theta = QC2_PI_HALF`, `gamma = 0`) |
+| `qc2_cu3(reg, control, target, theta, phi, lambda)` | `qc2_cu()` (`gamma = 0`) |
+| `qc2_cz_equiv(reg, control, target)` | `qc2_cz()` |
+| `qc2_sqrt_cx(reg, control, target)` | `qc2_sqrt_cnot()` |
+| `qc2_cswap(reg, control, target1, target2)` | `qc2_fredkin()` |
+| `qc2_toffoli(reg, control1, control2, target)` | `qc2_ccnot()` |
+| `qc2_toffoli_gate(reg, control1, control2, target)` | `qc2_ccnot()` |
 
 ### Precision-Abstracted Constants
 
