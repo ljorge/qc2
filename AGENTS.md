@@ -158,7 +158,8 @@ The project uses **Doxygen** to generate API documentation.
 - **ABI Protection**: `Makefile` generates `qc2_config.h` (gitignored); `qc2.h` auto-includes it when present to apply matching defaults and reject mismatched `QC2_USE_*` flags at compile time.
 - **Namespace & Symbol Visibility**: All public functions use `QC2_API` + `qc2_*` (`__declspec(dllexport)`/`dllimport` on Windows, default visibility on GCC/Clang), public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
 - **OpenCL Host Sync**: `qc2_get_prob_zero()`, `qc2_get_prob_one()`, and `qc2_fidelity()` run work-group reductions directly on the GPU when `device_dirty` is set. Always call `qc2_sync_host(reg)` before reading `reg->amplitudes` directly on host.
-- **Bit-insertion**: Used in `apply_1q_gate()` and `apply_controlled_gate()` for O(N/2) parallelism
+- **Bit-insertion & Cache Blocking**: `apply_1q_gate()` uses O(N/2) bit-insertion for small registers and 4096-amplitude cache blocking (`QC2_CACHE_BLOCK_BITS = 12`) for `dim >= 8192` on both low and high qubits; `qc2_hadamard_row()` / `qc2_walsh()` fuse low-qubit Hadamard layers into one parallel cache-local pass.
+- **1-Qubit Gate Fusion**: `Qc2Gate1Q`, `qc2_fuse_1q()`, `qc2_apply_1q_matrix()`, and `qc2_apply_fused_1q_sequence()` compose consecutive single-qubit gates into a single pass (also used by `qc2_measure_basis()` for Y-basis measurement).
 - **OpenMP**: `#pragma omp parallel for` on all loops over state vector
 - **Memory**: 64-byte aligned using ISO C11 `aligned_alloc` (or `_aligned_malloc` on Windows)
 - **Types**: `qc2_float` (real), `qc2_complex` (complex) - precision abstracted via `QC2_*` macros

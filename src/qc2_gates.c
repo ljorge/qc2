@@ -4,6 +4,10 @@
 // You should have received a copy of the GNU Lesser General Public License along with this library; if not, see <https://www.gnu.org/licenses/>.
 #include "qc2_internal.h"
 
+/* 4096 complex amplitudes = 64 KB in DOUBLE precision (fits comfortably in L1/L2). */
+#define QC2_CACHE_BLOCK_BITS  12
+#define QC2_CACHE_BLOCK_ELEMS ((size_t)1 << QC2_CACHE_BLOCK_BITS)
+
 #ifdef QC2_DEBUG
 static int is_unitary(qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
     // Check U * U^dagger = I
@@ -82,6 +86,51 @@ static int apply_1q_gate(Qc2Register *reg, int target_qubit, qc2_complex u00, qc
     size_t target_bit = 1ULL << target_qubit;
     size_t mask_low = target_bit - 1;
     size_t mask_high = ~mask_low;
+
+    if (dim >= (QC2_CACHE_BLOCK_ELEMS << 1)) {
+        if (target_bit < QC2_CACHE_BLOCK_ELEMS) {
+            size_t num_blocks = dim >> QC2_CACHE_BLOCK_BITS;
+            size_t stride = target_bit << 1;
+            long long omp_b;
+            long long omp_nb = (long long)num_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                qc2_complex *block = reg->amplitudes + ((size_t)omp_b << QC2_CACHE_BLOCK_BITS);
+                for (size_t sub = 0; sub < QC2_CACHE_BLOCK_ELEMS; sub += stride) {
+                    for (size_t j = 0; j < target_bit; j++) {
+                        size_t idx0 = sub + j;
+                        size_t idx1 = idx0 + target_bit;
+                        qc2_complex a = block[idx0];
+                        qc2_complex b = block[idx1];
+                        block[idx0] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                        block[idx1] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                    }
+                }
+            }
+        } else {
+            size_t pair_blocks = half_dim >> QC2_CACHE_BLOCK_BITS;
+            long long omp_b;
+            long long omp_nb = (long long)pair_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                size_t pair_base = (size_t)omp_b << QC2_CACHE_BLOCK_BITS;
+                size_t idx0_base = (pair_base & mask_low) | ((pair_base & mask_high) << 1);
+                qc2_complex *p0 = reg->amplitudes + idx0_base;
+                qc2_complex *p1 = p0 + target_bit;
+                for (size_t j = 0; j < QC2_CACHE_BLOCK_ELEMS; j++) {
+                    qc2_complex a = p0[j];
+                    qc2_complex b = p1[j];
+                    p0[j] = qc2_cadd(qc2_cmul(u00, a), qc2_cmul(u01, b));
+                    p1[j] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
+                }
+            }
+        }
+        return 1;
+    }
 
     long long omp_i;
     long long omp_n = (long long)half_dim;
@@ -282,6 +331,55 @@ static int apply_controlled_gate(Qc2Register *reg, int control, int target, qc2_
         reg->amplitudes[idx1] = qc2_cadd(qc2_cmul(u10, a), qc2_cmul(u11, b));
     }
     return 1;
+}
+
+// -- Single-Qubit Gate Fusion --
+
+static int is_finite_gate_1q(const Qc2Gate1Q *g) {
+    return isfinite(g->u00_re) && isfinite(g->u00_im) &&
+           isfinite(g->u01_re) && isfinite(g->u01_im) &&
+           isfinite(g->u10_re) && isfinite(g->u10_im) &&
+           isfinite(g->u11_re) && isfinite(g->u11_im);
+}
+
+Qc2Gate1Q qc2_fuse_1q(Qc2Gate1Q first, Qc2Gate1Q second) {
+    qc2_complex f00 = qc2_cmplx(first.u00_re, first.u00_im);
+    qc2_complex f01 = qc2_cmplx(first.u01_re, first.u01_im);
+    qc2_complex f10 = qc2_cmplx(first.u10_re, first.u10_im);
+    qc2_complex f11 = qc2_cmplx(first.u11_re, first.u11_im);
+    qc2_complex s00 = qc2_cmplx(second.u00_re, second.u00_im);
+    qc2_complex s01 = qc2_cmplx(second.u01_re, second.u01_im);
+    qc2_complex s10 = qc2_cmplx(second.u10_re, second.u10_im);
+    qc2_complex s11 = qc2_cmplx(second.u11_re, second.u11_im);
+    return qc2_gate1q(
+        qc2_cadd(qc2_cmul(s00, f00), qc2_cmul(s01, f10)),
+        qc2_cadd(qc2_cmul(s00, f01), qc2_cmul(s01, f11)),
+        qc2_cadd(qc2_cmul(s10, f00), qc2_cmul(s11, f10)),
+        qc2_cadd(qc2_cmul(s10, f01), qc2_cmul(s11, f11))
+    );
+}
+
+int qc2_apply_1q_matrix(Qc2Register *reg, int target_qubit, Qc2Gate1Q gate) {
+    if (!reg) return 0;
+    if (!is_finite_gate_1q(&gate)) return 0;
+    return apply_1q_gate(reg, target_qubit,
+                         qc2_cmplx(gate.u00_re, gate.u00_im),
+                         qc2_cmplx(gate.u01_re, gate.u01_im),
+                         qc2_cmplx(gate.u10_re, gate.u10_im),
+                         qc2_cmplx(gate.u11_re, gate.u11_im));
+}
+
+int qc2_apply_fused_1q_sequence(Qc2Register *reg, int target_qubit, const Qc2Gate1Q *gates, size_t count) {
+    if (!reg || !gates || count == 0) return 0;
+    if (target_qubit < 0 || target_qubit >= reg->n_qubits) return 0;
+    for (size_t k = 0; k < count; k++) {
+        if (!is_finite_gate_1q(&gates[k])) return 0;
+    }
+    Qc2Gate1Q acc = gates[0];
+    for (size_t k = 1; k < count; k++) {
+        acc = qc2_fuse_1q(acc, gates[k]);
+    }
+    return qc2_apply_1q_matrix(reg, target_qubit, acc);
 }
 
 // -- Gates --
@@ -589,9 +687,49 @@ int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits) {
     if (!reg) return 0;
     if (first_qubit < 0 || num_qubits < 1) return 0;
     if (first_qubit >= reg->n_qubits || num_qubits > reg->n_qubits - first_qubit) return 0;
-    
-    for (int i = 0; i < num_qubits; i++) {
-        if (!qc2_hadamard(reg, first_qubit + i)) return 0;
+
+    int end_qubit = first_qubit + num_qubits;
+    int start_qubit = first_qubit;
+
+    #if defined(QC2_USE_OPENCL)
+    int use_cpu_blocking = (reg->device_amplitudes == NULL);
+    #else
+    int use_cpu_blocking = 1;
+    #endif
+
+    if (use_cpu_blocking && num_qubits >= 2 && first_qubit < QC2_CACHE_BLOCK_BITS && reg->dim >= QC2_CACHE_BLOCK_ELEMS) {
+        int low_end = (end_qubit < QC2_CACHE_BLOCK_BITS) ? end_qubit : QC2_CACHE_BLOCK_BITS;
+        if (low_end - first_qubit >= 2) {
+            qc2_float inv_sqrt2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+            size_t num_blocks = reg->dim >> QC2_CACHE_BLOCK_BITS;
+            long long omp_b;
+            long long omp_nb = (long long)num_blocks;
+            #if defined(QC2_USE_OPENMP)
+            #pragma omp parallel for
+            #endif
+            for (omp_b = 0; omp_b < omp_nb; omp_b++) {
+                qc2_complex *block = reg->amplitudes + ((size_t)omp_b << QC2_CACHE_BLOCK_BITS);
+                for (int q = first_qubit; q < low_end; q++) {
+                    size_t tbit = (size_t)1 << q;
+                    size_t stride = tbit << 1;
+                    for (size_t sub = 0; sub < QC2_CACHE_BLOCK_ELEMS; sub += stride) {
+                        for (size_t j = 0; j < tbit; j++) {
+                            size_t idx0 = sub + j;
+                            size_t idx1 = idx0 + tbit;
+                            qc2_complex a = block[idx0];
+                            qc2_complex b = block[idx1];
+                            block[idx0] = qc2_cscale(qc2_cadd(a, b), inv_sqrt2);
+                            block[idx1] = qc2_cscale(qc2_cadd(a, qc2_cscale(b, -QC2_1_0)), inv_sqrt2);
+                        }
+                    }
+                }
+            }
+            start_qubit = low_end;
+        }
+    }
+
+    for (int i = start_qubit; i < end_qubit; i++) {
+        if (!qc2_hadamard(reg, i)) return 0;
     }
     return 1;
 }

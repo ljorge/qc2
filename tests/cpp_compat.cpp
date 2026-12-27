@@ -61,6 +61,17 @@ int main() {
         ok = 0;
     }
 
+    // Exercise 1q gate fusion API in C++
+    Qc2Gate1Q gx = qc2_gate1q(
+        qc2_cfrom_real(QC2_0_0), qc2_cfrom_real(QC2_1_0),
+        qc2_cfrom_real(QC2_1_0), qc2_cfrom_real(QC2_0_0)
+    );
+    Qc2Gate1Q gx2 = qc2_fuse_1q(gx, gx);
+    if (!qc2_apply_1q_matrix(copy, 0, gx2)) {
+        std::fprintf(stderr, "[FAIL] qc2_apply_1q_matrix() failed in C++.\n");
+        ok = 0;
+    }
+
     int m = qc2_measure(reg, 0);
     if (m != 0 && m != 1) {
         std::fprintf(stderr, "[FAIL] qc2_measure() returned invalid result in C++.\n");

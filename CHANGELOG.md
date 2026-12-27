@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **1-qubit gate fusion API**: added `Qc2Gate1Q`, `qc2_fuse_1q()`, `qc2_apply_1q_matrix()`, and `qc2_apply_fused_1q_sequence()` to compose consecutive single-qubit gates into a single state-vector pass (also used in `qc2_measure_basis()` for Y-basis rotation).
+- **Pearson chi-squared ($\chi^2$) statistical measurement tests**: deterministic tests in `tests/test_suite.c` verifying Born-rule sampling for balanced 1-qubit (`H|0>`), asymmetric 1-qubit (`RY(2π/3)|0>`), and 2-qubit product distributions.
+
+### Changed
+- **CPU cache blocking**: `apply_1q_gate()` now uses 4096-amplitude cache blocks for large registers (`dim >= 8192`, low and high qubits), and `qc2_hadamard_row()` / `qc2_walsh()` fuse low-qubit Hadamard layers into a single cache-local parallel pass.
+
 ## [2.0.0] - 2026-12-27
 
 ### Added

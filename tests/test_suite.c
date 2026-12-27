@@ -1066,6 +1066,167 @@ static void test_edge_cases_and_safety(void) {
                 "z * qc2_cconj(z) == 25 + 0i");
 }
 
+static double chi_squared_stat(const int *observed, const double *probs, int k, int shots) {
+    double chi2 = 0.0;
+    for (int i = 0; i < k; i++) {
+        double expected = (double)shots * probs[i];
+        double diff = (double)observed[i] - expected;
+        chi2 += (diff * diff) / expected;
+    }
+    return chi2;
+}
+
+static void test_measurement_statistics(void) {
+    printf("\n--- Statistical Measurement Tests (Pearson chi-squared, alpha=0.001) ---\n");
+    const int shots = 4000;
+    const double crit_df1 = 10.828;
+    const double crit_df3 = 16.266;
+    qc2_seed(0x51C22026u);
+
+    /* 1. Balanced 1q: H|0> -> P = [0.5, 0.5] */
+    Qc2Register *r1 = qc2_create_register(1);
+    int obs1[2] = {0, 0};
+    for (int s = 0; s < shots; s++) {
+        qc2_reset(r1);
+        qc2_hadamard(r1, 0);
+        int m = qc2_measure(r1, 0);
+        if (m == 0 || m == 1) obs1[m]++;
+    }
+    const double p_half[2] = {0.5, 0.5};
+    double chi1 = chi_squared_stat(obs1, p_half, 2, shots);
+    printf("[INFO] H|0>: obs=[%d, %d], chi2=%.4f (crit=%.3f)\n", obs1[0], obs1[1], chi1, crit_df1);
+    assert_true(obs1[0] + obs1[1] == shots && chi1 < crit_df1, "chi2 H|0> balanced 50/50");
+
+    /* 2. Asymmetric 1q: RY(2*PI/3)|0> -> P = [0.25, 0.75] */
+    int obs2[2] = {0, 0};
+    qc2_float theta_2pi3 = (QC2_2_0 * QC2_PI) / (qc2_float)3.0;
+    for (int s = 0; s < shots; s++) {
+        qc2_reset(r1);
+        qc2_ry(r1, 0, theta_2pi3);
+        int m = qc2_measure(r1, 0);
+        if (m == 0 || m == 1) obs2[m]++;
+    }
+    const double p_asym[2] = {0.25, 0.75};
+    double chi2 = chi_squared_stat(obs2, p_asym, 2, shots);
+    printf("[INFO] RY(2pi/3)|0>: obs=[%d, %d], chi2=%.4f (crit=%.3f)\n", obs2[0], obs2[1], chi2, crit_df1);
+    assert_true(obs2[0] + obs2[1] == shots && chi2 < crit_df1, "chi2 RY(2pi/3)|0> 25/75");
+    qc2_destroy_register(r1);
+
+    /* 3. Asymmetric 2q product: RY(2pi/3) on Q0, RY(pi/3) on Q1 -> P = [3/16, 9/16, 1/16, 3/16] */
+    Qc2Register *r2 = qc2_create_register(2);
+    int obs3[4] = {0, 0, 0, 0};
+    qc2_float theta_pi3 = QC2_PI / (qc2_float)3.0;
+    for (int s = 0; s < shots; s++) {
+        qc2_reset(r2);
+        qc2_ry(r2, 0, theta_2pi3);
+        qc2_ry(r2, 1, theta_pi3);
+        int m0 = qc2_measure(r2, 0);
+        int m1 = qc2_measure(r2, 1);
+        if ((m0 == 0 || m0 == 1) && (m1 == 0 || m1 == 1)) {
+            obs3[m0 | (m1 << 1)]++;
+        }
+    }
+    const double p_2q[4] = {3.0 / 16.0, 9.0 / 16.0, 1.0 / 16.0, 3.0 / 16.0};
+    double chi3 = chi_squared_stat(obs3, p_2q, 4, shots);
+    printf("[INFO] 2q RY product: obs=[%d, %d, %d, %d], chi2=%.4f (crit=%.3f)\n",
+           obs3[0], obs3[1], obs3[2], obs3[3], chi3, crit_df3);
+    assert_true(obs3[0] + obs3[1] + obs3[2] + obs3[3] == shots && chi3 < crit_df3, "chi2 2q asymmetric product");
+    qc2_destroy_register(r2);
+}
+
+static void test_gate_fusion_and_cache_blocking(void) {
+    printf("\n--- Gate Fusion & CPU Cache Blocking ---\n");
+    const qc2_float inv_s2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+    const qc2_float angle = (qc2_float)0.7;
+    const qc2_float ch = QC2_COS(angle / QC2_2_0);
+    const qc2_float sh = QC2_SIN(angle / QC2_2_0);
+
+    Qc2Gate1Q g_h = qc2_gate1q(
+        qc2_cfrom_real(inv_s2), qc2_cfrom_real(inv_s2),
+        qc2_cfrom_real(inv_s2), qc2_cfrom_real(-inv_s2)
+    );
+    Qc2Gate1Q g_t = qc2_gate1q(
+        qc2_cfrom_real(QC2_1_0), qc2_cfrom_real(QC2_0_0),
+        qc2_cfrom_real(QC2_0_0), qc2_cmplx(inv_s2, inv_s2)
+    );
+    Qc2Gate1Q g_rx = qc2_gate1q(
+        qc2_cfrom_real(ch), qc2_cmplx(QC2_0_0, -sh),
+        qc2_cmplx(QC2_0_0, -sh), qc2_cfrom_real(ch)
+    );
+    Qc2Gate1Q g_s = qc2_gate1q(
+        qc2_cfrom_real(QC2_1_0), qc2_cfrom_real(QC2_0_0),
+        qc2_cfrom_real(QC2_0_0), qc2_cmplx(QC2_0_0, QC2_1_0)
+    );
+
+    /* 1. Pairwise qc2_fuse_1q vs sequential H -> T -> RX(0.7) -> S */
+    Qc2Register *ref = qc2_create_register(1);
+    Qc2Register *fused = qc2_create_register(1);
+    qc2_hadamard(ref, 0);
+    qc2_t_gate(ref, 0);
+    qc2_rx(ref, 0, angle);
+    qc2_phase(ref, 0);
+    qc2_sync_host(ref);
+
+    Qc2Gate1Q u = qc2_fuse_1q(qc2_fuse_1q(g_h, g_t), qc2_fuse_1q(g_rx, g_s));
+    assert_true(qc2_apply_1q_matrix(fused, 0, u) == 1, "qc2_apply_1q_matrix(fused) succeeds");
+    assert_true(QC2_ABS(qc2_fidelity(ref, fused) - QC2_1_0) < QC2_TEST_TOLERANCE,
+                "fused 1q chain fidelity == 1.0");
+    assert_amp(fused, 0, ref->amplitudes[0], "fused 1q chain amp[0]");
+    assert_amp(fused, 1, ref->amplitudes[1], "fused 1q chain amp[1]");
+    qc2_destroy_register(ref);
+    qc2_destroy_register(fused);
+
+    /* 2. qc2_apply_fused_1q_sequence on entangled 4-qubit state + invalid input checks */
+    Qc2Register *seq_ref = qc2_create_register(4);
+    Qc2Register *seq_fused = qc2_create_register(4);
+    qc2_hadamard(seq_ref, 0);
+    qc2_cnot(seq_ref, 0, 2);
+    qc2_cnot(seq_ref, 2, 3);
+    qc2_hadamard(seq_fused, 0);
+    qc2_cnot(seq_fused, 0, 2);
+    qc2_cnot(seq_fused, 2, 3);
+
+    qc2_hadamard(seq_ref, 2);
+    qc2_t_gate(seq_ref, 2);
+    qc2_rx(seq_ref, 2, angle);
+    qc2_phase(seq_ref, 2);
+
+    const Qc2Gate1Q chain[4] = {g_h, g_t, g_rx, g_s};
+    assert_true(qc2_apply_fused_1q_sequence(seq_fused, 2, chain, 4) == 1,
+                "qc2_apply_fused_1q_sequence(4q, target=2) succeeds");
+    assert_true(QC2_ABS(qc2_fidelity(seq_ref, seq_fused) - QC2_1_0) < QC2_TEST_TOLERANCE,
+                "qc2_apply_fused_1q_sequence 4q fidelity == 1.0");
+
+    assert_true(qc2_apply_fused_1q_sequence(seq_fused, 0, NULL, 1) == 0, "fused_seq rejects NULL gates");
+    assert_true(qc2_apply_fused_1q_sequence(seq_fused, 0, chain, 0) == 0, "fused_seq rejects count==0");
+    assert_true(qc2_apply_fused_1q_sequence(seq_fused, 4, chain, 4) == 0, "fused_seq rejects invalid qubit");
+    Qc2Gate1Q bad_gate = g_h;
+    bad_gate.u00_re = (qc2_float)NAN;
+    assert_true(qc2_apply_1q_matrix(seq_fused, 0, bad_gate) == 0, "qc2_apply_1q_matrix rejects NaN");
+    qc2_destroy_register(seq_ref);
+    qc2_destroy_register(seq_fused);
+
+    /* 3. Cache-blocked qc2_walsh() and high-qubit apply_1q_gate on 14 qubits (dim=16384 > 4096) */
+    Qc2Register *big = qc2_create_register(14);
+    assert_true(qc2_walsh(big) == 1, "cache-blocked qc2_walsh(14q) succeeds");
+    qc2_sync_host(big);
+    qc2_float expected_unif = QC2_1_0 / (qc2_float)128.0;
+    int all_ok = 1;
+    for (size_t i = 0; i < big->dim; i++) {
+        if (QC2_ABS(QC2_CREAL(big->amplitudes[i]) - expected_unif) > QC2_TEST_TOLERANCE ||
+            QC2_ABS(QC2_CIMAG(big->amplitudes[i])) > QC2_TEST_TOLERANCE) {
+            all_ok = 0;
+            break;
+        }
+    }
+    assert_true(all_ok, "qc2_walsh(14q) produces uniform 1/128 amplitudes");
+    assert_true(qc2_walsh(big) == 1, "second qc2_walsh(14q) succeeds");
+    assert_prob(big, 0, 0, QC2_1_0, "W^2 = I on Q0 (14q)");
+    assert_prob(big, 13, 0, QC2_1_0, "W^2 = I on Q13 (14q high qubit)");
+    assert_amp(big, 0, qc2_cfrom_real(QC2_1_0), "W^2|0> = |0> (14q amp[0])");
+    qc2_destroy_register(big);
+}
+
 int main(void) {
     double start_time = get_time_sec();
 
@@ -1087,6 +1248,8 @@ int main(void) {
     test_utilities_new();
     test_lifecycle_and_aliases();
     test_edge_cases_and_safety();
+    test_measurement_statistics();
+    test_gate_fusion_and_cache_blocking();
 
     printf("\n--------------------------\n");
     printf("Tests Passed: %d\n", tests_passed);

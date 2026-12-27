@@ -353,6 +353,41 @@ typedef struct Qc2Register {
 #endif
 } Qc2Register;
 
+/**
+ * @brief 2x2 unitary matrix representing a single-qubit quantum gate.
+ *
+ * Uses plain real/imaginary @c qc2_float fields so the struct layout and ABI
+ * are identical across ISO C11, C++17, MSVC, and cross-language LTO builds.
+ */
+typedef struct Qc2Gate1Q {
+    qc2_float u00_re; /**< Real part of matrix element (0,0). */
+    qc2_float u00_im; /**< Imaginary part of matrix element (0,0). */
+    qc2_float u01_re; /**< Real part of matrix element (0,1). */
+    qc2_float u01_im; /**< Imaginary part of matrix element (0,1). */
+    qc2_float u10_re; /**< Real part of matrix element (1,0). */
+    qc2_float u10_im; /**< Imaginary part of matrix element (1,0). */
+    qc2_float u11_re; /**< Real part of matrix element (1,1). */
+    qc2_float u11_im; /**< Imaginary part of matrix element (1,1). */
+} Qc2Gate1Q;
+
+/**
+ * @brief Constructs a Qc2Gate1Q from four complex matrix elements.
+ *
+ * @param u00 Matrix element (0,0).
+ * @param u01 Matrix element (0,1).
+ * @param u10 Matrix element (1,0).
+ * @param u11 Matrix element (1,1).
+ * @return Initialized Qc2Gate1Q value.
+ */
+static inline Qc2Gate1Q qc2_gate1q(qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
+    Qc2Gate1Q g;
+    g.u00_re = QC2_CREAL(u00); g.u00_im = QC2_CIMAG(u00);
+    g.u01_re = QC2_CREAL(u01); g.u01_im = QC2_CIMAG(u01);
+    g.u10_re = QC2_CREAL(u10); g.u10_im = QC2_CIMAG(u10);
+    g.u11_re = QC2_CREAL(u11); g.u11_im = QC2_CIMAG(u11);
+    return g;
+}
+
 #if defined(_WIN32) || defined(__CYGWIN__)
     #if defined(QC2_BUILDING_DLL)
         #define QC2_API __declspec(dllexport)
@@ -441,6 +476,44 @@ QC2_API void qc2_sync_host(Qc2Register *reg);
 QC2_API void qc2_print_state(Qc2Register *reg);
 
 // Gates
+
+/**
+ * @brief Fuses two consecutive single-qubit gates into one 2x2 matrix.
+ *
+ * Returns the matrix product @c second * first (circuit application order:
+ * @p first is applied to the state before @p second ).
+ *
+ * @param first First single-qubit gate to apply.
+ * @param second Second single-qubit gate to apply.
+ * @return Combined 2x2 gate matrix.
+ */
+QC2_API Qc2Gate1Q qc2_fuse_1q(Qc2Gate1Q first, Qc2Gate1Q second);
+
+/**
+ * @brief Applies an arbitrary single-qubit 2x2 unitary matrix to a target qubit.
+ *
+ * Rejects matrices containing NaN or Inf components.
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param target_qubit Index of the target qubit.
+ * @param gate Single-qubit 2x2 unitary matrix.
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_apply_1q_matrix(Qc2Register *reg, int target_qubit, Qc2Gate1Q gate);
+
+/**
+ * @brief Fuses a sequence of single-qubit gates on the same qubit and applies them in one pass.
+ *
+ * Gates are multiplied in circuit order: @c gates[0] is applied first and
+ * @c gates[count-1] last.
+ *
+ * @param reg Pointer to the Qc2Register.
+ * @param target_qubit Index of the target qubit.
+ * @param gates Array of single-qubit gates.
+ * @param count Number of gates in @p gates (must be >= 1).
+ * @return 1 on success, 0 on failure.
+ */
+QC2_API int qc2_apply_fused_1q_sequence(Qc2Register *reg, int target_qubit, const Qc2Gate1Q *gates, size_t count);
 
 /**
  * @brief Applies the Pauli-X gate (NOT) to a target qubit.

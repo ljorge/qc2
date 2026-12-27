@@ -517,8 +517,15 @@ int qc2_measure_basis(Qc2Register *reg, int qubit, int basis) {
     if (basis == 0) {
         qc2_hadamard(reg, qubit);
     } else if (basis == 1) {
-        qc2_p_dagger(reg, qubit);
-        qc2_hadamard(reg, qubit);
+        /* Fused H * S^\dagger in a single pass. */
+        qc2_float inv_sqrt2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+        Qc2Gate1Q hs_dag = qc2_gate1q(
+            qc2_cfrom_real(inv_sqrt2),
+            qc2_cmplx(QC2_0_0, -inv_sqrt2),
+            qc2_cfrom_real(inv_sqrt2),
+            qc2_cmplx(QC2_0_0, inv_sqrt2)
+        );
+        qc2_apply_1q_matrix(reg, qubit, hs_dag);
     }
 
     return qc2_measure(reg, qubit);
