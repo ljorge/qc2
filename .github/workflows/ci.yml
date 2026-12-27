@@ -168,7 +168,7 @@ jobs:
           prepare: pkg_add gmake clang
           run: |
             gmake test test-cpp COMPILER=gcc PORTABLE=1 LTO=0 U3_TEST_STEP_DEG=45
-            gmake clean test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
+            gmake clean test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 LTO=0 U3_TEST_STEP_DEG=45
 
   bsd-openbsd:
     name: OpenBSD x64 (clang & gcc)

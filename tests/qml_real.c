@@ -133,10 +133,11 @@ static int classify_knn(const Qc2Register *reg_input) {
             #endif
             alloc_failed = 1;
         } else {
+            int i;
             #if defined(QC2_USE_OPENMP)
             #pragma omp for
             #endif
-            for (int i = 0; i < num_train_samples; i++) {
+            for (i = 0; i < num_train_samples; i++) {
                 encode_data(reg_temp, train_data[i].vector);
                 float fid = (float)qc2_fidelity(reg_input, reg_temp);
                 results[i].id = train_data[i].id;
