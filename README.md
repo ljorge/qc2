@@ -642,6 +642,9 @@ python3 scripts/preprocess_qml.py
 # Standard Test Run
 make test
 
+# Verify C++17 header compatibility (extern "C" + std::complex)
+make test-cpp
+
 # Run all sanitizers (ASan+UBSan, then TSan)
 make sanitize
 

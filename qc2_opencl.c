@@ -27,6 +27,20 @@ static cl_kernel k_apply_controlled_gate = NULL;
 static cl_kernel k_apply_toffoli_gate = NULL;
 static cl_kernel k_apply_fredkin_gate = NULL;
 static cl_kernel k_apply_ccz_gate = NULL;
+static cl_kernel k_apply_2q_unitary = NULL;
+
+#if defined(QC2_USE_DOUBLE)
+typedef cl_double2 qc2_cl_complex;
+#elif defined(QC2_USE_FLOAT)
+typedef cl_float2 qc2_cl_complex;
+#endif
+
+static qc2_cl_complex qc2_to_cl_complex(qc2_complex z) {
+    qc2_cl_complex out;
+    out.s[0] = QC2_CREAL(z);
+    out.s[1] = QC2_CIMAG(z);
+    return out;
+}
 
 // -- Kernel Source --
 static const char *CL_KERNEL_SOURCE_1 =
@@ -176,6 +190,38 @@ static const char *CL_KERNEL_SOURCE_5 =
 "    } \n"
 "} \n";
 
+static const char *CL_KERNEL_SOURCE_6 =
+"__kernel void apply_2q_unitary(__global qcomplex *state, \n"
+"                               unsigned int q1, unsigned int q2, \n"
+"                               qcomplex u00, qcomplex u01, qcomplex u02, qcomplex u03, \n"
+"                               qcomplex u10, qcomplex u11, qcomplex u12, qcomplex u13, \n"
+"                               qcomplex u20, qcomplex u21, qcomplex u22, qcomplex u23, \n"
+"                               qcomplex u30, qcomplex u31, qcomplex u32, qcomplex u33) \n"
+"{ \n"
+"    size_t i = get_global_id(0); \n"
+"    unsigned int min_q = (q1 < q2) ? q1 : q2; \n"
+"    unsigned int max_q = (q1 > q2) ? q1 : q2; \n"
+"    size_t min_bit = 1UL << min_q; \n"
+"    size_t max_bit = 1UL << max_q; \n"
+"    size_t mask_low = min_bit - 1; \n"
+"    size_t bit_q1 = 1UL << q1; \n"
+"    size_t bit_q2 = 1UL << q2; \n"
+"    size_t t1 = (i & mask_low) | ((i & ~mask_low) << 1); \n"
+"    size_t idx_base = (t1 & (max_bit - 1)) | ((t1 & ~(max_bit - 1)) << 1); \n"
+"    size_t idx0 = idx_base; \n"
+"    size_t idx1 = idx_base | bit_q2; \n"
+"    size_t idx2 = idx_base | bit_q1; \n"
+"    size_t idx3 = idx_base | bit_q1 | bit_q2; \n"
+"    qcomplex a0 = state[idx0]; \n"
+"    qcomplex a1 = state[idx1]; \n"
+"    qcomplex a2 = state[idx2]; \n"
+"    qcomplex a3 = state[idx3]; \n"
+"    state[idx0] = cadd(cadd(cmul(u00, a0), cmul(u01, a1)), cadd(cmul(u02, a2), cmul(u03, a3))); \n"
+"    state[idx1] = cadd(cadd(cmul(u10, a0), cmul(u11, a1)), cadd(cmul(u12, a2), cmul(u13, a3))); \n"
+"    state[idx2] = cadd(cadd(cmul(u20, a0), cmul(u21, a1)), cadd(cmul(u22, a2), cmul(u23, a3))); \n"
+"    state[idx3] = cadd(cadd(cmul(u30, a0), cmul(u31, a1)), cadd(cmul(u32, a2), cmul(u33, a3))); \n"
+"} \n";
+
 #if defined(QC2_USE_DOUBLE)
 static const char *CACHE_FILENAME = "qc2_kernel_cache_double.bin";
 #elif defined(QC2_USE_FLOAT)
@@ -210,6 +256,7 @@ static uint64_t compute_kernel_cache_hash(cl_device_id device, const char *heade
     h = fnv1a_update(h, CL_KERNEL_SOURCE_3, strlen(CL_KERNEL_SOURCE_3) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_4, strlen(CL_KERNEL_SOURCE_4) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_5, strlen(CL_KERNEL_SOURCE_5) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_6, strlen(CL_KERNEL_SOURCE_6) + 1);
 
     char dev_info[256];
     size_t info_len = 0;
@@ -415,9 +462,10 @@ int qc2_internal_init_opencl(void) {
             CL_KERNEL_SOURCE_2, 
             CL_KERNEL_SOURCE_3, 
             CL_KERNEL_SOURCE_4, 
-            CL_KERNEL_SOURCE_5
+            CL_KERNEL_SOURCE_5,
+            CL_KERNEL_SOURCE_6
         };
-        cl_prog = clCreateProgramWithSource(cl_ctx, 6, sources, NULL, &err);
+        cl_prog = clCreateProgramWithSource(cl_ctx, 7, sources, NULL, &err);
         if (!cl_prog) {
             qc2_internal_cleanup_opencl();
             return 0;
@@ -475,6 +523,12 @@ int qc2_internal_init_opencl(void) {
         return 0;
     }
 
+    k_apply_2q_unitary = clCreateKernel(cl_prog, "apply_2q_unitary", &err);
+    if (!k_apply_2q_unitary) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
     return 1;
 }
 
@@ -487,6 +541,7 @@ void qc2_internal_cleanup_opencl(void) {
     if (k_apply_toffoli_gate) clReleaseKernel(k_apply_toffoli_gate);
     if (k_apply_fredkin_gate) clReleaseKernel(k_apply_fredkin_gate);
     if (k_apply_ccz_gate) clReleaseKernel(k_apply_ccz_gate);
+    if (k_apply_2q_unitary) clReleaseKernel(k_apply_2q_unitary);
     if (cl_prog) clReleaseProgram(cl_prog);
     if (cl_queue) clReleaseCommandQueue(cl_queue);
     if (cl_ctx) clReleaseContext(cl_ctx);
@@ -499,6 +554,7 @@ void qc2_internal_cleanup_opencl(void) {
     k_apply_toffoli_gate = NULL;
     k_apply_fredkin_gate = NULL;
     k_apply_ccz_gate = NULL;
+    k_apply_2q_unitary = NULL;
 }
 
 /**
@@ -802,6 +858,71 @@ int qc2_internal_apply_ccz_gate_opencl(Qc2Register *reg, int control1, int contr
     if (err == CL_SUCCESS) {
         size_t global_work_size = reg->dim / 2;
         err = clEnqueueNDRangeKernel(cl_queue, k_apply_ccz_gate, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) return 0;
+    reg->device_dirty = 1;
+    return 1;
+}
+
+/**
+ * @brief Enqueues an arbitrary 4x4 2-qubit unitary gate kernel.
+ *
+ * Basis ordering matches @c |qubit1,qubit2> ( @c qubit1 is the MSB and
+ * @c qubit2 is the LSB).
+ *
+ * @param reg Qc2Register
+ * @param qubit1 First qubit index (MSB)
+ * @param qubit2 Second qubit index (LSB)
+ * @param u00 Matrix element (0,0)
+ * @param u01 Matrix element (0,1)
+ * @param u02 Matrix element (0,2)
+ * @param u03 Matrix element (0,3)
+ * @param u10 Matrix element (1,0)
+ * @param u11 Matrix element (1,1)
+ * @param u12 Matrix element (1,2)
+ * @param u13 Matrix element (1,3)
+ * @param u20 Matrix element (2,0)
+ * @param u21 Matrix element (2,1)
+ * @param u22 Matrix element (2,2)
+ * @param u23 Matrix element (2,3)
+ * @param u30 Matrix element (3,0)
+ * @param u31 Matrix element (3,1)
+ * @param u32 Matrix element (3,2)
+ * @param u33 Matrix element (3,3)
+ * @return 1 on success, 0 on failure.
+ */
+int qc2_internal_apply_2q_unitary_opencl(Qc2Register *reg, int qubit1, int qubit2,
+                                         qc2_complex u00, qc2_complex u01, qc2_complex u02, qc2_complex u03,
+                                         qc2_complex u10, qc2_complex u11, qc2_complex u12, qc2_complex u13,
+                                         qc2_complex u20, qc2_complex u21, qc2_complex u22, qc2_complex u23,
+                                         qc2_complex u30, qc2_complex u31, qc2_complex u32, qc2_complex u33) {
+    if (!reg || !reg->device_amplitudes || !cl_queue || !k_apply_2q_unitary) return 0;
+    if (reg->n_qubits < 2 || reg->dim < 4 || qubit1 == qubit2) return 0;
+    if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
+
+    cl_int err = CL_SUCCESS;
+    cl_uint q1_arg = (cl_uint)qubit1;
+    cl_uint q2_arg = (cl_uint)qubit2;
+    qc2_cl_complex m[16] = {
+        qc2_to_cl_complex(u00), qc2_to_cl_complex(u01), qc2_to_cl_complex(u02), qc2_to_cl_complex(u03),
+        qc2_to_cl_complex(u10), qc2_to_cl_complex(u11), qc2_to_cl_complex(u12), qc2_to_cl_complex(u13),
+        qc2_to_cl_complex(u20), qc2_to_cl_complex(u21), qc2_to_cl_complex(u22), qc2_to_cl_complex(u23),
+        qc2_to_cl_complex(u30), qc2_to_cl_complex(u31), qc2_to_cl_complex(u32), qc2_to_cl_complex(u33)
+    };
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_apply_2q_unitary, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_apply_2q_unitary, arg_idx++, sizeof(cl_uint), &q1_arg);
+    err |= clSetKernelArg(k_apply_2q_unitary, arg_idx++, sizeof(cl_uint), &q2_arg);
+    for (int i = 0; i < 16; i++) {
+        err |= clSetKernelArg(k_apply_2q_unitary, arg_idx++, sizeof(qc2_cl_complex), &m[i]);
+    }
+    if (err == CL_SUCCESS) {
+        size_t global_work_size = reg->dim >> 2;
+        err = clEnqueueNDRangeKernel(cl_queue, k_apply_2q_unitary, 1, NULL, &global_work_size, NULL, 0, NULL, NULL);
     }
     qc2_cl_unlock();
 

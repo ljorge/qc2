@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.compiler }}, ${{ matrix.precision }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        precision: [FLOAT, DOUBLE, LONG_DOUBLE]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc clang llvm make libomp-dev
+      - name: Build and run test suite
+        run: make test COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=30
+      - name: Verify C++17 compatibility
+        run: make test-cpp COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }}
+
+  flag-matrix:
+    name: Flag Matrix (trig tables, OpenMP=0, aligned=0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test with USE_TRIG_TABLES=1
+        run: make clean test USE_TRIG_TABLES=1 U3_TEST_STEP_DEG=45
+      - name: Test with OPENMP=0
+        run: make clean test OPENMP=0 U3_TEST_STEP_DEG=45
+      - name: Test with ALIGNED_MEMORY=0
+        run: make clean test ALIGNED_MEMORY=0 U3_TEST_STEP_DEG=45
+
+  sanitizers:
+    name: Sanitizers (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc clang llvm make libomp-dev
+      - name: Run ASan+UBSan and TSan
+        run: make sanitize COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
+
+  opencl-pocl:
+    name: OpenCL Runtime (PoCL, ${{ matrix.precision }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [DOUBLE, FLOAT]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCL and PoCL
+        run: sudo apt-get update && sudo apt-get install -y gcc make libomp-dev pocl-opencl-icd ocl-icd-opencl-dev opencl-headers clinfo
+      - name: Check OpenCL devices
+        run: clinfo -l
+      - name: Build and run tests with OpenCL
+        run: make test OPENCL=1 PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=45
+
+  static-analysis-and-docs:
+    name: Static Analysis, Namespace & Doxygen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y gcc make libomp-dev cppcheck doxygen graphviz binutils
+      - name: Build library and verify qc2_ linker namespace
+        run: |
+          make all
+          non_qc2=$(nm -g --defined-only libqc2.a | awk '$2 ~ /^[TDBR]$/ { print $3 }' | grep -v '^qc2_' || true)
+          if [ -n "$non_qc2" ]; then
+            echo "Found non-qc2_ global symbols:"
+            echo "$non_qc2"
+            exit 1
+          fi
+      - name: Run cppcheck (--std=c11)
+        run: make cppcheck
+      - name: Generate Doxygen docs (fail on warnings)
+        run: |
+          make doc 2>&1 | tee doxygen.log
+          if [ -s doxygen.log ]; then
+            echo "Doxygen emitted warnings/errors!"
+            exit 1
+          fi

@@ -50,6 +50,11 @@ int qc2_internal_apply_toffoli_gate_opencl(Qc2Register *reg, int control1, int c
                                 qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11);
 int qc2_internal_apply_fredkin_gate_opencl(Qc2Register *reg, int control, int target1, int target2);
 int qc2_internal_apply_ccz_gate_opencl(Qc2Register *reg, int control1, int control2, int target);
+int qc2_internal_apply_2q_unitary_opencl(Qc2Register *reg, int qubit1, int qubit2,
+                                         qc2_complex u00, qc2_complex u01, qc2_complex u02, qc2_complex u03,
+                                         qc2_complex u10, qc2_complex u11, qc2_complex u12, qc2_complex u13,
+                                         qc2_complex u20, qc2_complex u21, qc2_complex u22, qc2_complex u23,
+                                         qc2_complex u30, qc2_complex u31, qc2_complex u32, qc2_complex u33);
 int qc2_internal_opencl_init_register(Qc2Register *reg);
 void qc2_internal_opencl_free_register(Qc2Register *reg);
 void qc2_internal_opencl_reset_register(Qc2Register *reg);

@@ -141,7 +141,8 @@ The project uses **Doxygen** to generate API documentation.
 
 | File | Purpose |
 |------|---------|
-| `qc2.h` | Public API declarations, type definitions, constants |
+| `qc2.h` | Public API declarations (C11 & C++17 compatible), type definitions, constants, ABI checks |
+| `qc2_config.h` | Auto-generated build configuration header (gitignored) enforcing ABI match |
 | `qc2_internal.h` | Internal function declarations, OpenCL interfaces |
 | `qc2_core.c` | Register management, initialization, measurement, utilities |
 | `qc2_gates.c` | Gate implementations (single, multi-qubit) |
@@ -149,7 +150,8 @@ The project uses **Doxygen** to generate API documentation.
 
 ### Implementation Patterns
 
-- **Standard**: Built with strict ISO C11 (`-std=c11`) and checked with `cppcheck --std=c11`.
+- **Standard**: Built with strict ISO C11 (`-std=c11`), C++17 header compatible (`extern "C"` + `std::complex<T>`), and checked with `cppcheck --std=c11`.
+- **ABI Protection**: `Makefile` generates `qc2_config.h` (gitignored); `qc2.h` auto-includes it when present to apply matching defaults and reject mismatched `QC2_USE_*` flags at compile time.
 - **Namespace**: All public functions use `qc2_*`, public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
 - **Bit-insertion**: Used in `apply_1q_gate()` and `apply_controlled_gate()` for O(N/2) parallelism
 - **OpenMP**: `#pragma omp parallel for` on all loops over state vector

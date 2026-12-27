@@ -5,12 +5,63 @@
 #if !defined(QC2_H)
 #define QC2_H
 
+#if defined(__cplusplus)
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#else
 #include <complex.h>
 #include <math.h>
 #include <stddef.h>
+#endif
+
+#if defined(__has_include)
+    #if __has_include("qc2_config.h")
+        #include "qc2_config.h"
+    #endif
+#endif
+
+#if defined(QC2_CONFIG_H)
+    /* Precision auto-selection and ABI guard */
+    #if !defined(QC2_USE_FLOAT) && !defined(QC2_USE_DOUBLE) && !defined(QC2_USE_LONG_DOUBLE)
+        #if QC2_CONFIG_PRECISION_FLOAT
+            #define QC2_USE_FLOAT
+        #elif QC2_CONFIG_PRECISION_DOUBLE
+            #define QC2_USE_DOUBLE
+        #elif QC2_CONFIG_PRECISION_LONG_DOUBLE
+            #define QC2_USE_LONG_DOUBLE
+        #endif
+    #else
+        #if (defined(QC2_USE_FLOAT) && !QC2_CONFIG_PRECISION_FLOAT) || \
+            (defined(QC2_USE_DOUBLE) && !QC2_CONFIG_PRECISION_DOUBLE) || \
+            (defined(QC2_USE_LONG_DOUBLE) && !QC2_CONFIG_PRECISION_LONG_DOUBLE)
+            #error "QC2 ABI mismatch: precision macro does not match built libqc2.a (see qc2_config.h)."
+        #endif
+    #endif
+
+    /* OpenCL auto-selection and ABI guard */
+    #if QC2_CONFIG_OPENCL
+        #if !defined(QC2_USE_OPENCL)
+            #define QC2_USE_OPENCL
+        #endif
+    #else
+        #if defined(QC2_USE_OPENCL)
+            #error "QC2 ABI mismatch: QC2_USE_OPENCL defined, but libqc2.a was built with OPENCL=0 (see qc2_config.h)."
+        #endif
+    #endif
+
+    /* Memory alignment and trig table defaults */
+    #if !QC2_CONFIG_ALIGNED_MEMORY && !defined(QC2_NO_ALIGNED_MEMORY)
+        #define QC2_NO_ALIGNED_MEMORY
+    #endif
+    #if QC2_CONFIG_TRIG_TABLES && !defined(QC2_USE_TRIG_TABLES)
+        #define QC2_USE_TRIG_TABLES
+    #endif
+#endif
+
 #if defined(QC2_USE_OPENCL)
 #include <CL/cl.h>
-#endif // QC2_H
+#endif
 
 // ***************************************************************************
 // Floating point precision settings
@@ -40,7 +91,11 @@
 
 #if defined(QC2_USE_FLOAT)
     typedef float qc2_float;
-    typedef float _Complex qc2_complex;
+    #if defined(__cplusplus)
+        typedef std::complex<float> qc2_complex;
+    #else
+        typedef float _Complex qc2_complex;
+    #endif
 
     #define QC2_0_0 0.0f
     #define QC2_0_25 0.25f
@@ -54,23 +109,40 @@
     #define QC2_EPSILON 1e-6f
     #define QC2_PRINT_THRESHOLD 0.0001f
 
-    #define QC2_SIN sinf
-    #define QC2_COS cosf
-    #define QC2_SQRT sqrtf
-    #define QC2_FMOD fmodf
-    #define QC2_CABS cabsf
-    #define QC2_ABS fabsf
-    #define QC2_CREAL crealf
-    #define QC2_CIMAG cimagf
-    #define QC2_CEXP cexpf
+    #if defined(__cplusplus)
+        #define QC2_SIN std::sin
+        #define QC2_COS std::cos
+        #define QC2_SQRT std::sqrt
+        #define QC2_FMOD std::fmod
+        #define QC2_CABS std::abs
+        #define QC2_ABS std::fabs
+        #define QC2_CREAL std::real
+        #define QC2_CIMAG std::imag
+        #define QC2_CEXP std::exp
+        #define QC2_I qc2_complex(0.0f, 1.0f)
+    #else
+        #define QC2_SIN sinf
+        #define QC2_COS cosf
+        #define QC2_SQRT sqrtf
+        #define QC2_FMOD fmodf
+        #define QC2_CABS cabsf
+        #define QC2_ABS fabsf
+        #define QC2_CREAL crealf
+        #define QC2_CIMAG cimagf
+        #define QC2_CEXP cexpf
+        #define QC2_I _Complex_I
+    #endif
     #define QC2_PI 3.14159265358979323846f
     #define QC2_E 2.71828182845904523536f
     #define QC2_FMT "f"
-    #define QC2_I _Complex_I
 
 #elif defined(QC2_USE_DOUBLE)
     typedef double qc2_float;
-    typedef double _Complex qc2_complex;
+    #if defined(__cplusplus)
+        typedef std::complex<double> qc2_complex;
+    #else
+        typedef double _Complex qc2_complex;
+    #endif
 
     #define QC2_0_0 0.0
     #define QC2_0_25 0.25
@@ -88,23 +160,40 @@
     #define QC2_EPSILON 1e-12
     #define QC2_PRINT_THRESHOLD 0.0001
 
-    #define QC2_SIN sin
-    #define QC2_COS cos
-    #define QC2_SQRT sqrt
-    #define QC2_FMOD fmod
-    #define QC2_CABS cabs
-    #define QC2_ABS fabs
-    #define QC2_CREAL creal
-    #define QC2_CIMAG cimag
-    #define QC2_CEXP cexp
+    #if defined(__cplusplus)
+        #define QC2_SIN std::sin
+        #define QC2_COS std::cos
+        #define QC2_SQRT std::sqrt
+        #define QC2_FMOD std::fmod
+        #define QC2_CABS std::abs
+        #define QC2_ABS std::fabs
+        #define QC2_CREAL std::real
+        #define QC2_CIMAG std::imag
+        #define QC2_CEXP std::exp
+        #define QC2_I qc2_complex(0.0, 1.0)
+    #else
+        #define QC2_SIN sin
+        #define QC2_COS cos
+        #define QC2_SQRT sqrt
+        #define QC2_FMOD fmod
+        #define QC2_CABS cabs
+        #define QC2_ABS fabs
+        #define QC2_CREAL creal
+        #define QC2_CIMAG cimag
+        #define QC2_CEXP cexp
+        #define QC2_I _Complex_I
+    #endif
     #define QC2_PI 3.14159265358979323846
     #define QC2_E 2.71828182845904523536
     #define QC2_FMT "lf"
-    #define QC2_I _Complex_I
 
 #elif defined(QC2_USE_LONG_DOUBLE)
     typedef long double qc2_float;
-    typedef long double _Complex qc2_complex;
+    #if defined(__cplusplus)
+        typedef std::complex<long double> qc2_complex;
+    #else
+        typedef long double _Complex qc2_complex;
+    #endif
 
     #define QC2_0_0 0.0L
     #define QC2_0_25 0.25L
@@ -122,19 +211,32 @@
     #define QC2_EPSILON 1e-15L
     #define QC2_PRINT_THRESHOLD 0.0001L
 
-    #define QC2_SIN sinl
-    #define QC2_COS cosl
-    #define QC2_SQRT sqrtl
-    #define QC2_FMOD fmodl
-    #define QC2_CABS cabsl
-    #define QC2_ABS fabsl
-    #define QC2_CREAL creall
-    #define QC2_CIMAG cimagl
-    #define QC2_CEXP cexpl
+    #if defined(__cplusplus)
+        #define QC2_SIN std::sin
+        #define QC2_COS std::cos
+        #define QC2_SQRT std::sqrt
+        #define QC2_FMOD std::fmod
+        #define QC2_CABS std::abs
+        #define QC2_ABS std::fabs
+        #define QC2_CREAL std::real
+        #define QC2_CIMAG std::imag
+        #define QC2_CEXP std::exp
+        #define QC2_I qc2_complex(0.0L, 1.0L)
+    #else
+        #define QC2_SIN sinl
+        #define QC2_COS cosl
+        #define QC2_SQRT sqrtl
+        #define QC2_FMOD fmodl
+        #define QC2_CABS cabsl
+        #define QC2_ABS fabsl
+        #define QC2_CREAL creall
+        #define QC2_CIMAG cimagl
+        #define QC2_CEXP cexpl
+        #define QC2_I _Complex_I
+    #endif
     #define QC2_PI 3.14159265358979323846264338327950288419716939937510L
     #define QC2_E 2.71828182845904523536028747135266249775724709369995L
     #define QC2_FMT "Lf"
-    #define QC2_I _Complex_I
 #else
     #error "No precision defined. Please define QC2_USE_FLOAT, QC2_USE_DOUBLE, or QC2_USE_LONG_DOUBLE."
 #endif
@@ -163,6 +265,10 @@ typedef struct Qc2Register {
     int device_dirty;   /**< Flag indicating if device memory has newer data than host */
 #endif
 } Qc2Register;
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
 
 /**
  * @brief Seeds the random number generator.
@@ -1095,6 +1201,10 @@ qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace,
  */
 Qc2Register* qc2_copy(const Qc2Register *reg);
 
+#if defined(__cplusplus)
+}
+#endif
+
 // Aliases
 
 #define qc2_i                 qc2_identity
@@ -1103,4 +1213,4 @@ Qc2Register* qc2_copy(const Qc2Register *reg);
 #define qc2_sqrt_cx           qc2_sqrt_cnot
 #define qc2_toffoli_gate      qc2_toffoli
 
-#endif
+#endif // QC2_H

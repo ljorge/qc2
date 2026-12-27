@@ -18,6 +18,10 @@ bell_state
 # Libraries
 *.a
 
+# Generated build config
+qc2_config.h
+qc2_config.h.tmp
+
 # Documentation
 doc/
 html/

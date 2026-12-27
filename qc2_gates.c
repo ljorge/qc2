@@ -149,7 +149,11 @@ static int apply_2q_unitary(Qc2Register *reg, int qubit1, int qubit2,
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        qc2_internal_sync_to_host(reg);
+        return qc2_internal_apply_2q_unitary_opencl(reg, qubit1, qubit2,
+                                                    u00, u01, u02, u03,
+                                                    u10, u11, u12, u13,
+                                                    u20, u21, u22, u23,
+                                                    u30, u31, u32, u33);
     }
     #endif
 
@@ -187,12 +191,6 @@ static int apply_2q_unitary(Qc2Register *reg, int qubit1, int qubit2,
         reg->amplitudes[idx2] = u20 * a0 + u21 * a1 + u22 * a2 + u23 * a3;
         reg->amplitudes[idx3] = u30 * a0 + u31 * a1 + u32 * a2 + u33 * a3;
     }
-
-    #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) {
-        qc2_internal_sync_to_device(reg);
-    }
-    #endif
 
     return 1;
 }
@@ -669,10 +667,10 @@ int qc2_ryy(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta) {
     qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
 
     return apply_2q_unitary(reg, qubit1, qubit2,
-                            cos_ht, QC2_0_0, QC2_0_0, QC2_I * sin_ht,
-                            QC2_0_0, cos_ht, -QC2_I * sin_ht, QC2_0_0,
-                            QC2_0_0, -QC2_I * sin_ht, cos_ht, QC2_0_0,
-                            QC2_I * sin_ht, QC2_0_0, QC2_0_0, cos_ht);
+                            cos_ht, QC2_0_0, QC2_0_0, sin_ht * QC2_I,
+                            QC2_0_0, cos_ht, -sin_ht * QC2_I, QC2_0_0,
+                            QC2_0_0, -sin_ht * QC2_I, cos_ht, QC2_0_0,
+                            sin_ht * QC2_I, QC2_0_0, QC2_0_0, cos_ht);
 }
 
 int qc2_rzz(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta) {
@@ -765,9 +763,12 @@ int qc2_cch(Qc2Register *reg, int control1, int control2, int target) {
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
     if (control1 == control2 || control1 == target || control2 == target) return 0;
 
+    qc2_float inv_sqrt_2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        qc2_internal_sync_to_host(reg);
+        return qc2_internal_apply_toffoli_gate_opencl(reg, control1, control2, target,
+                                                      inv_sqrt_2, inv_sqrt_2, inv_sqrt_2, -inv_sqrt_2);
     }
     #endif
 
@@ -791,8 +792,6 @@ int qc2_cch(Qc2Register *reg, int control1, int control2, int target) {
     size_t bit_c2 = 1ULL << control2;
     size_t bit_t = 1ULL << target;
     size_t fixed_bits = bit_c1 | bit_c2;
-    
-    qc2_float inv_sqrt_2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
 
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
@@ -811,12 +810,6 @@ int qc2_cch(Qc2Register *reg, int control1, int control2, int target) {
         reg->amplitudes[idx0] = (a0 + a1) * inv_sqrt_2;
         reg->amplitudes[idx1] = (a0 - a1) * inv_sqrt_2;
     }
-
-    #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) {
-        qc2_internal_sync_to_device(reg);
-    }
-    #endif
 
     return 1;
 }
@@ -875,12 +868,17 @@ int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float 
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
     if (control1 == control2 || control1 == target || control2 == target) return 0;
 
-    size_t dim = reg->dim;
-    size_t eighth_dim = dim >> 3;
+    qc2_complex phase = qc2_internal_fast_cos(theta) + QC2_I * qc2_internal_fast_sin(theta);
 
     #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) qc2_internal_sync_to_host(reg);
+    if (reg->device_amplitudes) {
+        return qc2_internal_apply_toffoli_gate_opencl(reg, control1, control2, target,
+                                                      QC2_1_0, QC2_0_0, QC2_0_0, phase);
+    }
     #endif
+
+    size_t dim = reg->dim;
+    size_t eighth_dim = dim >> 3;
 
     int q_sorted[3] = {control1, control2, target};
     if (q_sorted[0] > q_sorted[1]) { int temp = q_sorted[0]; q_sorted[0] = q_sorted[1]; q_sorted[1] = temp; }
@@ -900,8 +898,6 @@ int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float 
     size_t bit_t = 1ULL << target;
     size_t fixed_bits = bit_c1 | bit_c2 | bit_t;
 
-    qc2_complex phase = qc2_internal_fast_cos(theta) + QC2_I * qc2_internal_fast_sin(theta);
-
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
     #endif
@@ -913,10 +909,6 @@ int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float 
         size_t idx = t2 | fixed_bits;
         reg->amplitudes[idx] = phase * reg->amplitudes[idx];
     }
-
-    #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) qc2_internal_sync_to_device(reg);
-    #endif
 
     return 1;
 }
