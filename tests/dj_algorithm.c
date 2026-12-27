@@ -1,4 +1,10 @@
 #include "../qc2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#if defined(QC2_USE_OPENMP)
+#include <omp.h>
+#endif
 
 #define DEFAULT_QUBITS 10
 
@@ -20,29 +26,29 @@ typedef enum {
     ORACLE_BALANCED = 2
 } OracleType;
 
-static int run_dj_case(QuantumRegister *reg, int n_data, OracleType type) {
+static int run_dj_case(Qc2Register *reg, int n_data, OracleType type) {
     const char *label = (type == ORACLE_CONSTANT_ZERO) ? "CONSTANT_ZERO"
                       : (type == ORACLE_CONSTANT_ONE)  ? "CONSTANT_ONE "
                                                        : "BALANCED     ";
     qc2_reset(reg);
 
     // 1. Initialization
-    q_pauli_x(reg, n_data);
-    q_hadamard(reg, n_data);
+    qc2_pauli_x(reg, n_data);
+    qc2_hadamard(reg, n_data);
     for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
+        qc2_hadamard(reg, i);
     }
 
     // 2. Oracle
     if (type == ORACLE_CONSTANT_ONE) {
-        q_pauli_x(reg, n_data);
+        qc2_pauli_x(reg, n_data);
     } else if (type == ORACLE_BALANCED) {
-        q_cnot(reg, 0, n_data);
+        qc2_cnot(reg, 0, n_data);
     }
 
     // 3. Final H on data qubits
     for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
+        qc2_hadamard(reg, i);
     }
 
     // 4. Measure data qubits
@@ -50,7 +56,7 @@ static int run_dj_case(QuantumRegister *reg, int n_data, OracleType type) {
     int first_bit = 0;
     printf("[%s] Measured: ", label);
     for (int i = 0; i < n_data; i++) {
-        int m = measure(reg, i);
+        int m = qc2_measure(reg, i);
         if (i == 0) first_bit = m;
         printf("%d", m);
         if (m != 0) all_zeros = 0;
@@ -83,7 +89,7 @@ int main(int argc, const char *argv[]) {
     printf("Deutsch-Jozsa Algorithm for %d qubits (%d data + 1 ancilla)\n", n_total, n_data);
 
     double start_time = get_time_sec();
-    QuantumRegister *reg = create_register(n_total);
+    Qc2Register *reg = qc2_create_register(n_total);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register.\n");
         qc2_destroy();
@@ -104,7 +110,7 @@ int main(int argc, const char *argv[]) {
         printf("\nFAILURE: Wrong identification!\n");
     }
 
-    destroy_register(reg);
+    qc2_destroy_register(reg);
     qc2_destroy();
     return all_ok ? 0 : 1;
 }

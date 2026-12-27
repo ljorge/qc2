@@ -1,4 +1,7 @@
 #include "../qc2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 // Parameters
 #define N_QUBITS 5
@@ -26,7 +29,7 @@ typedef struct {
 static TrainSample *train_data = NULL;
 static int num_train_samples = 0;
 
-static void encode_data(QuantumRegister *reg, const float *vector) {
+static void encode_data(Qc2Register *reg, const float *vector) {
     if (!reg) return;
 
     double norm = 0.0;
@@ -36,10 +39,10 @@ static void encode_data(QuantumRegister *reg, const float *vector) {
     norm = sqrt(norm);
     if (norm < 1e-9) norm = 1.0;
 
-    memset(reg->amplitudes, 0, reg->dim * sizeof(cfloat));
+    memset(reg->amplitudes, 0, reg->dim * sizeof(qc2_complex));
     for (size_t i = 0; i < FEATURE_DIM; i++) {
         if (i < reg->dim) {
-            reg->amplitudes[i] = (qfloat)(vector[i] / norm);
+            reg->amplitudes[i] = (qc2_float)(vector[i] / norm);
         }
     }
 }
@@ -111,7 +114,7 @@ static int compare_candidates(const void *a, const void *b) {
     return 0;
 }
 
-static int classify_knn(const QuantumRegister *reg_input) {
+static int classify_knn(const Qc2Register *reg_input) {
     if (!reg_input || !train_data || num_train_samples <= 0) return -1;
 
     Candidate *results = (Candidate *)malloc(sizeof(Candidate) * (size_t)num_train_samples);
@@ -123,7 +126,7 @@ static int classify_knn(const QuantumRegister *reg_input) {
     #pragma omp parallel
     #endif
     {
-        QuantumRegister *reg_temp = create_register(N_QUBITS);
+        Qc2Register *reg_temp = qc2_create_register(N_QUBITS);
         if (!reg_temp) {
             #if defined(QC2_USE_OPENMP)
             #pragma omp critical
@@ -135,11 +138,11 @@ static int classify_knn(const QuantumRegister *reg_input) {
             #endif
             for (int i = 0; i < num_train_samples; i++) {
                 encode_data(reg_temp, train_data[i].vector);
-                float fid = (float)q_fidelity(reg_input, reg_temp);
+                float fid = (float)qc2_fidelity(reg_input, reg_temp);
                 results[i].id = train_data[i].id;
                 results[i].score = fid;
             }
-            destroy_register(reg_temp);
+            qc2_destroy_register(reg_temp);
         }
     }
 
@@ -209,7 +212,7 @@ int main(void) {
         return 1;
     }
 
-    QuantumRegister *reg_input = create_register(N_QUBITS);
+    Qc2Register *reg_input = qc2_create_register(N_QUBITS);
     if (!reg_input) {
         fprintf(stderr, "Failed to allocate input register.\n");
         free(train_data);
@@ -243,7 +246,7 @@ int main(void) {
 
     int passed = (correct * 100 >= limit_test * MIN_ACCURACY_PCT);
 
-    destroy_register(reg_input);
+    qc2_destroy_register(reg_input);
     free(train_data);
     train_data = NULL;
     free(samples);

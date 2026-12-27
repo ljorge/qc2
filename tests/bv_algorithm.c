@@ -1,4 +1,10 @@
 #include "../qc2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#if defined(QC2_USE_OPENMP)
+#include <omp.h>
+#endif
 
 #define DEFAULT_QUBITS 10
 
@@ -14,26 +20,26 @@ static double get_time_sec(void) {
 #endif
 }
 
-static int run_bv_case(QuantumRegister *reg, int n_data, const int *secret, const char *label) {
+static int run_bv_case(Qc2Register *reg, int n_data, const int *secret, const char *label) {
     qc2_reset(reg);
 
     // 1. Initialize ancilla to |-> and data qubits to |+>
-    q_pauli_x(reg, n_data);
-    q_hadamard(reg, n_data);
+    qc2_pauli_x(reg, n_data);
+    qc2_hadamard(reg, n_data);
     for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
+        qc2_hadamard(reg, i);
     }
 
     // 2. Oracle
     for (int i = 0; i < n_data; i++) {
         if (secret[i] == 1) {
-            q_cnot(reg, i, n_data);
+            qc2_cnot(reg, i, n_data);
         }
     }
 
     // 3. Interference
     for (int i = 0; i < n_data; i++) {
-        q_hadamard(reg, i);
+        qc2_hadamard(reg, i);
     }
 
     // 4. Measure data qubits
@@ -42,7 +48,7 @@ static int run_bv_case(QuantumRegister *reg, int n_data, const int *secret, cons
     for (int i = 0; i < n_data; i++) printf("%d", secret[i]);
     printf(" | Measured: ");
     for (int i = 0; i < n_data; i++) {
-        int m = measure(reg, i);
+        int m = qc2_measure(reg, i);
         printf("%d", m);
         if (m != secret[i]) ok = 0;
     }
@@ -73,7 +79,7 @@ int main(int argc, const char *argv[]) {
     printf("Bernstein-Vazirani Algorithm for %d qubits (%d data + 1 ancilla)\n", n_total, n_data);
 
     double start_time = get_time_sec();
-    QuantumRegister *reg = create_register(n_total);
+    Qc2Register *reg = qc2_create_register(n_total);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register.\n");
         free(secret_s);
@@ -105,7 +111,7 @@ int main(int argc, const char *argv[]) {
         printf("\nFAILURE: Measured string does not match secret!\n");
     }
 
-    destroy_register(reg);
+    qc2_destroy_register(reg);
     free(secret_s);
     qc2_destroy();
     return all_ok ? 0 : 1;

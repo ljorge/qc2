@@ -21,7 +21,7 @@ DOXYGEN ?= doxygen
 CPPCHECK ?= cppcheck
 
 # Base CFLAGS
-CFLAGS = -Wall -Wextra -pedantic -Wshadow -Wconversion -Wunreachable-code -I. -DQC2_COMPILER_NAME=\"$(CC)\"
+CFLAGS = -std=c11 -Wall -Wextra -pedantic -Wshadow -Wconversion -Wunreachable-code -I. -DQC2_COMPILER_NAME=\"$(CC)\"
 
 # Base LDFLAGS
 LDFLAGS = -lm
@@ -187,7 +187,7 @@ clean:
 
 # Code Quality
 cppcheck:
-	$(CPPCHECK) --force --enable=all --inconclusive --std=c99 --suppress=missingIncludeSystem $(filter -D% -I%,$(CFLAGS)) .
+	$(CPPCHECK) --force --enable=all --inconclusive --std=c11 --suppress=missingIncludeSystem $(filter -D% -I%,$(CFLAGS)) .
 
 coverage: CFLAGS += -fprofile-arcs -ftest-coverage
 coverage: LDFLAGS += --coverage

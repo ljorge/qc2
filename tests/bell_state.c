@@ -1,4 +1,5 @@
 #include "../qc2.h"
+#include <stdio.h>
 
 #define NUM_SHOTS 10
 
@@ -9,57 +10,57 @@ int main(void) {
     }
     printf("Bell State Simulation (Correlated Qubits)\n");
 
-    QuantumRegister *reg = create_register(2);
+    Qc2Register *reg = qc2_create_register(2);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register.\n");
         qc2_destroy();
         return 1;
     }
 
-    const qfloat inv_s2 = Q_1_0 / Q_SQRT(Q_2_0);
+    const qc2_float inv_s2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
     int success = 1;
 
     for (int shot = 0; shot < NUM_SHOTS; shot++) {
         qc2_reset(reg);
-        q_hadamard(reg, 0);
-        q_cnot(reg, 0, 1);
+        qc2_hadamard(reg, 0);
+        qc2_cnot(reg, 0, 1);
 
-        qfloat p0 = get_prob_one(reg, 0);
-        qfloat p1 = get_prob_one(reg, 1);
+        qc2_float p0 = qc2_get_prob_one(reg, 0);
+        qc2_float p1 = qc2_get_prob_one(reg, 1);
 
-        if (Q_ABS(p0 - Q_0_5) > Q_TEST_TOLERANCE || Q_ABS(p1 - Q_0_5) > Q_TEST_TOLERANCE) {
-            printf("FAILURE (shot %d): Unexpected probabilities P(Q0=1)=%.3" Q_FMT ", P(Q1=1)=%.3" Q_FMT "\n",
+        if (QC2_ABS(p0 - QC2_0_5) > QC2_TEST_TOLERANCE || QC2_ABS(p1 - QC2_0_5) > QC2_TEST_TOLERANCE) {
+            printf("FAILURE (shot %d): Unexpected probabilities P(Q0=1)=%.3" QC2_FMT ", P(Q1=1)=%.3" QC2_FMT "\n",
                    shot, p0, p1);
             success = 0;
             break;
         }
 
-        if (Q_ABS(Q_CREAL(reg->amplitudes[0]) - inv_s2) > Q_TEST_TOLERANCE ||
-            Q_ABS(Q_CREAL(reg->amplitudes[3]) - inv_s2) > Q_TEST_TOLERANCE ||
-            Q_CABS(reg->amplitudes[1]) > Q_TEST_TOLERANCE ||
-            Q_CABS(reg->amplitudes[2]) > Q_TEST_TOLERANCE) {
+        if (QC2_ABS(QC2_CREAL(reg->amplitudes[0]) - inv_s2) > QC2_TEST_TOLERANCE ||
+            QC2_ABS(QC2_CREAL(reg->amplitudes[3]) - inv_s2) > QC2_TEST_TOLERANCE ||
+            QC2_CABS(reg->amplitudes[1]) > QC2_TEST_TOLERANCE ||
+            QC2_CABS(reg->amplitudes[2]) > QC2_TEST_TOLERANCE) {
             printf("FAILURE (shot %d): Unexpected Bell state amplitudes.\n", shot);
             success = 0;
             break;
         }
 
         if (shot == 0) {
-            print_state(reg);
+            qc2_print_state(reg);
             printf("\nProbabilities before measurement:\n");
-            printf("P(Q0=1): %.2" Q_FMT "\n", p0);
-            printf("P(Q1=1): %.2" Q_FMT "\n", p1);
+            printf("P(Q0=1): %.2" QC2_FMT "\n", p0);
+            printf("P(Q1=1): %.2" QC2_FMT "\n", p1);
         }
 
-        int m0 = measure(reg, 0);
+        int m0 = qc2_measure(reg, 0);
         size_t expected_idx = (m0 == 1) ? 3 : 0;
-        if (Q_ABS(Q_CREAL(reg->amplitudes[expected_idx]) - Q_1_0) > Q_TEST_TOLERANCE ||
-            Q_ABS(Q_CIMAG(reg->amplitudes[expected_idx])) > Q_TEST_TOLERANCE) {
+        if (QC2_ABS(QC2_CREAL(reg->amplitudes[expected_idx]) - QC2_1_0) > QC2_TEST_TOLERANCE ||
+            QC2_ABS(QC2_CIMAG(reg->amplitudes[expected_idx])) > QC2_TEST_TOLERANCE) {
             printf("FAILURE (shot %d): Collapsed amplitude mismatch after measuring Q0=%d.\n", shot, m0);
             success = 0;
             break;
         }
 
-        int m1 = measure(reg, 1);
+        int m1 = qc2_measure(reg, 1);
         if (shot == 0) {
             printf("\nMeasured Q0=%d, Q1=%d\n", m0, m1);
         }
@@ -76,7 +77,7 @@ int main(void) {
         printf("\nFAILURE: Bell state verification failed!\n");
     }
 
-    destroy_register(reg);
+    qc2_destroy_register(reg);
     qc2_destroy();
     return success ? 0 : 1;
 }

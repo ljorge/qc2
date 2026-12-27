@@ -1,4 +1,10 @@
 #include "../qc2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#if defined(QC2_USE_OPENMP)
+#include <omp.h>
+#endif
 
 // Simple wall-clock timer
 static double get_time_sec(void) {
@@ -31,7 +37,7 @@ int main(int argc, char **argv) {
     printf("Qubits: %d\n", n_qubits);
     size_t dim = 1ULL << n_qubits;
     printf("State Vector Size: %zu complex amplitudes\n", dim);
-    printf("Memory: %.2f MB\n", (double)(dim * sizeof(cfloat)) / (1024.0 * 1024.0));
+    printf("Memory: %.2f MB\n", (double)(dim * sizeof(qc2_complex)) / (1024.0 * 1024.0));
 
     // Config Info
     #if defined(QC2_USE_OPENCL)
@@ -51,7 +57,7 @@ int main(int argc, char **argv) {
     }
 
     double t0 = get_time_sec();
-    QuantumRegister *reg = create_register(n_qubits);
+    Qc2Register *reg = qc2_create_register(n_qubits);
     double t_init = get_time_sec() - t0;
     if (!reg) {
         fprintf(stderr, "Failed to allocate memory.\n");
@@ -70,23 +76,23 @@ int main(int argc, char **argv) {
 
     // 1. Layer of Hadamards (N gates)
     for (int i = 0; i < n_qubits; i++) {
-        q_hadamard(reg, i);
+        qc2_hadamard(reg, i);
     }
 
     // 2. Chain of CNOTs (N-1 gates)
     for (int i = 0; i < n_qubits - 1; i++) {
-        q_cnot(reg, i, i + 1);
+        qc2_cnot(reg, i, i + 1);
     }
 
     // 3. Some rotations (N gates)
     for (int i = 0; i < n_qubits; i++) {
-        q_rx(reg, i, Q_0_5);
+        qc2_rx(reg, i, QC2_0_5);
     }
 
     // Force synchronization if on GPU to include transfer time/execution completion
     #if defined(QC2_USE_OPENCL)
     // We can force a read to ensure sync
-    get_prob_one(reg, 0);
+    qc2_get_prob_one(reg, 0);
     #endif
 
     double t_run = get_time_sec() - t0;
@@ -102,7 +108,7 @@ int main(int argc, char **argv) {
     }
     printf("========================================\n");
 
-    destroy_register(reg);
+    qc2_destroy_register(reg);
     qc2_destroy();
     return 0;
 }

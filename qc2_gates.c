@@ -5,45 +5,45 @@
 #include "qc2_internal.h"
 
 #ifdef QC2_DEBUG
-static int is_unitary(cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
+static int is_unitary(qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
     // Check U * U^dagger = I
-    qfloat mag0 = Q_CABS(u00)*Q_CABS(u00) + Q_CABS(u01)*Q_CABS(u01);
-    qfloat mag1 = Q_CABS(u10)*Q_CABS(u10) + Q_CABS(u11)*Q_CABS(u11);
+    qc2_float mag0 = QC2_CABS(u00)*QC2_CABS(u00) + QC2_CABS(u01)*QC2_CABS(u01);
+    qc2_float mag1 = QC2_CABS(u10)*QC2_CABS(u10) + QC2_CABS(u11)*QC2_CABS(u11);
 
-    if (Q_ABS(mag0 - Q_1_0) > Q_TEST_TOLERANCE) return 0;
-    if (Q_ABS(mag1 - Q_1_0) > Q_TEST_TOLERANCE) return 0;
+    if (QC2_ABS(mag0 - QC2_1_0) > QC2_TEST_TOLERANCE) return 0;
+    if (QC2_ABS(mag1 - QC2_1_0) > QC2_TEST_TOLERANCE) return 0;
 
     // Check orthogonality: row0 . row1* = 0
     // row0 = (u00, u01), row1 = (u10, u11)
     // dot = u00 * conj(u10) + u01 * conj(u11)
-    qfloat dot_real = Q_CREAL(u00) * Q_CREAL(u10) + Q_CIMAG(u00) * Q_CIMAG(u10) 
-                    + Q_CREAL(u01) * Q_CREAL(u11) + Q_CIMAG(u01) * Q_CIMAG(u11);
-    qfloat dot_imag = -Q_CREAL(u00) * Q_CIMAG(u10) + Q_CIMAG(u00) * Q_CREAL(u10) 
-                    - Q_CREAL(u01) * Q_CIMAG(u11) + Q_CIMAG(u01) * Q_CREAL(u11);
+    qc2_float dot_real = QC2_CREAL(u00) * QC2_CREAL(u10) + QC2_CIMAG(u00) * QC2_CIMAG(u10) 
+                    + QC2_CREAL(u01) * QC2_CREAL(u11) + QC2_CIMAG(u01) * QC2_CIMAG(u11);
+    qc2_float dot_imag = -QC2_CREAL(u00) * QC2_CIMAG(u10) + QC2_CIMAG(u00) * QC2_CREAL(u10) 
+                    - QC2_CREAL(u01) * QC2_CIMAG(u11) + QC2_CIMAG(u01) * QC2_CREAL(u11);
 
-    if (Q_ABS(dot_real) > Q_TEST_TOLERANCE) return 0;
-    if (Q_ABS(dot_imag) > Q_TEST_TOLERANCE) return 0;
+    if (QC2_ABS(dot_real) > QC2_TEST_TOLERANCE) return 0;
+    if (QC2_ABS(dot_imag) > QC2_TEST_TOLERANCE) return 0;
 
     return 1;
 }
 
-static int is_unitary_4x4(const cfloat u[4][4]) {
+static int is_unitary_4x4(const qc2_complex u[4][4]) {
     for (int row = 0; row < 4; row++) {
         for (int col = 0; col < 4; col++) {
-            qfloat sum_re = Q_0_0;
-            qfloat sum_im = Q_0_0;
+            qc2_float sum_re = QC2_0_0;
+            qc2_float sum_im = QC2_0_0;
             for (int k = 0; k < 4; k++) {
-                qfloat a_re = Q_CREAL(u[row][k]);
-                qfloat a_im = Q_CIMAG(u[row][k]);
-                qfloat b_re = Q_CREAL(u[col][k]);
-                qfloat b_im = Q_CIMAG(u[col][k]);
+                qc2_float a_re = QC2_CREAL(u[row][k]);
+                qc2_float a_im = QC2_CIMAG(u[row][k]);
+                qc2_float b_re = QC2_CREAL(u[col][k]);
+                qc2_float b_im = QC2_CIMAG(u[col][k]);
                 // u[row][k] * conj(u[col][k])
                 sum_re += a_re * b_re + a_im * b_im;
                 sum_im += a_im * b_re - a_re * b_im;
             }
-            qfloat expected_re = (row == col) ? Q_1_0 : Q_0_0;
-            if (Q_ABS(sum_re - expected_re) > Q_TEST_TOLERANCE) return 0;
-            if (Q_ABS(sum_im) > Q_TEST_TOLERANCE) return 0;
+            qc2_float expected_re = (row == col) ? QC2_1_0 : QC2_0_0;
+            if (QC2_ABS(sum_re - expected_re) > QC2_TEST_TOLERANCE) return 0;
+            if (QC2_ABS(sum_im) > QC2_TEST_TOLERANCE) return 0;
         }
     }
     return 1;
@@ -63,7 +63,7 @@ static int is_unitary_4x4(const cfloat u[4][4]) {
  * @param u11 Matrix element (1,1)
  * @return 1 on success, 0 on failure.
  */
-static int apply_1q_gate(QuantumRegister *reg, int target_qubit, cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
+static int apply_1q_gate(Qc2Register *reg, int target_qubit, qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
     #ifdef QC2_DEBUG
     assert(is_unitary(u00, u01, u10, u11) && "Gate matrix is not unitary");
     #endif
@@ -73,7 +73,7 @@ static int apply_1q_gate(QuantumRegister *reg, int target_qubit, cfloat u00, cfl
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        return apply_gate_opencl(reg, target_qubit, u00, u01, u10, u11);
+        return qc2_internal_apply_gate_opencl(reg, target_qubit, u00, u01, u10, u11);
     }
     #endif
 
@@ -91,8 +91,8 @@ static int apply_1q_gate(QuantumRegister *reg, int target_qubit, cfloat u00, cfl
         size_t idx0 = (i & mask_low) | ((i & mask_high) << 1);
         size_t idx1 = idx0 | target_bit;
 
-        cfloat a = reg->amplitudes[idx0];
-        cfloat b = reg->amplitudes[idx1];
+        qc2_complex a = reg->amplitudes[idx0];
+        qc2_complex b = reg->amplitudes[idx1];
 
         reg->amplitudes[idx0] = u00 * a + u01 * b;
         reg->amplitudes[idx1] = u10 * a + u11 * b;
@@ -128,13 +128,13 @@ static int apply_1q_gate(QuantumRegister *reg, int target_qubit, cfloat u00, cfl
  * @param u33 Matrix element (3,3)
  * @return 1 on success, 0 on failure.
  */
-static int apply_2q_unitary(QuantumRegister *reg, int qubit1, int qubit2,
-                            cfloat u00, cfloat u01, cfloat u02, cfloat u03,
-                            cfloat u10, cfloat u11, cfloat u12, cfloat u13,
-                            cfloat u20, cfloat u21, cfloat u22, cfloat u23,
-                            cfloat u30, cfloat u31, cfloat u32, cfloat u33) {
+static int apply_2q_unitary(Qc2Register *reg, int qubit1, int qubit2,
+                            qc2_complex u00, qc2_complex u01, qc2_complex u02, qc2_complex u03,
+                            qc2_complex u10, qc2_complex u11, qc2_complex u12, qc2_complex u13,
+                            qc2_complex u20, qc2_complex u21, qc2_complex u22, qc2_complex u23,
+                            qc2_complex u30, qc2_complex u31, qc2_complex u32, qc2_complex u33) {
     #ifdef QC2_DEBUG
-    const cfloat u_mat[4][4] = {
+    const qc2_complex u_mat[4][4] = {
         {u00, u01, u02, u03},
         {u10, u11, u12, u13},
         {u20, u21, u22, u23},
@@ -149,7 +149,7 @@ static int apply_2q_unitary(QuantumRegister *reg, int qubit1, int qubit2,
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        sync_to_host(reg);
+        qc2_internal_sync_to_host(reg);
     }
     #endif
 
@@ -177,10 +177,10 @@ static int apply_2q_unitary(QuantumRegister *reg, int qubit1, int qubit2,
         size_t idx2 = idx_base | bit_q1;
         size_t idx3 = idx_base | bit_q1 | bit_q2;
 
-        cfloat a0 = reg->amplitudes[idx0];
-        cfloat a1 = reg->amplitudes[idx1];
-        cfloat a2 = reg->amplitudes[idx2];
-        cfloat a3 = reg->amplitudes[idx3];
+        qc2_complex a0 = reg->amplitudes[idx0];
+        qc2_complex a1 = reg->amplitudes[idx1];
+        qc2_complex a2 = reg->amplitudes[idx2];
+        qc2_complex a3 = reg->amplitudes[idx3];
 
         reg->amplitudes[idx0] = u00 * a0 + u01 * a1 + u02 * a2 + u03 * a3;
         reg->amplitudes[idx1] = u10 * a0 + u11 * a1 + u12 * a2 + u13 * a3;
@@ -190,7 +190,7 @@ static int apply_2q_unitary(QuantumRegister *reg, int qubit1, int qubit2,
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        sync_to_device(reg);
+        qc2_internal_sync_to_device(reg);
     }
     #endif
 
@@ -211,7 +211,7 @@ static int apply_2q_unitary(QuantumRegister *reg, int qubit1, int qubit2,
  * @param u11 Matrix element (1,1)
  * @return 1 on success, 0 on failure.
  */
-static int apply_controlled_gate(QuantumRegister *reg, int control, int target, cfloat u00, cfloat u01, cfloat u10, cfloat u11) {
+static int apply_controlled_gate(Qc2Register *reg, int control, int target, qc2_complex u00, qc2_complex u01, qc2_complex u10, qc2_complex u11) {
     #ifdef QC2_DEBUG
     assert(is_unitary(u00, u01, u10, u11) && "Controlled Gate matrix is not unitary");
     #endif
@@ -221,7 +221,7 @@ static int apply_controlled_gate(QuantumRegister *reg, int control, int target, 
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        return apply_controlled_gate_opencl(reg, control, target, u00, u01, u10, u11);
+        return qc2_internal_apply_controlled_gate_opencl(reg, control, target, u00, u01, u10, u11);
     }
     #endif
 
@@ -264,8 +264,8 @@ static int apply_controlled_gate(QuantumRegister *reg, int control, int target, 
         size_t idx0 = t2 | control_mask; // Sets Control=1, Target=0 (since target bit in t2 is 0)
         size_t idx1 = idx0 | target_mask; // Sets Control=1, Target=1
 
-        cfloat a = reg->amplitudes[idx0];
-        cfloat b = reg->amplitudes[idx1];
+        qc2_complex a = reg->amplitudes[idx0];
+        qc2_complex b = reg->amplitudes[idx1];
 
         reg->amplitudes[idx0] = u00 * a + u01 * b;
         reg->amplitudes[idx1] = u10 * a + u11 * b;
@@ -275,93 +275,93 @@ static int apply_controlled_gate(QuantumRegister *reg, int control, int target, 
 
 // -- Gates --
 
-int q_pauli_x(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_0_0, Q_1_0, Q_1_0, Q_0_0);
+int qc2_pauli_x(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_0_0, QC2_1_0, QC2_1_0, QC2_0_0);
 }
 
-int q_pauli_y(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_0_0, -Q_I, Q_I, Q_0_0);
+int qc2_pauli_y(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_0_0, -QC2_I, QC2_I, QC2_0_0);
 }
 
-int q_pauli_z(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, -Q_1_0);
+int qc2_pauli_z(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, -QC2_1_0);
 }
 
-int q_hadamard(QuantumRegister *reg, int target_qubit) {
-    qfloat s = Q_1_0 / Q_SQRT(Q_2_0);
+int qc2_hadamard(Qc2Register *reg, int target_qubit) {
+    qc2_float s = QC2_1_0 / QC2_SQRT(QC2_2_0);
     return apply_1q_gate(reg, target_qubit, s, s, s, -s);
 }
 
-int q_phase(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, Q_I);
+int qc2_phase(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, QC2_I);
 }
 
-int q_t_gate(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, Q_CEXP(Q_I * Q_PI_QUARTER));
+int qc2_t_gate(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, QC2_CEXP(QC2_I * QC2_PI_QUARTER));
 }
 
-int q_rx(QuantumRegister *reg, int target_qubit, qfloat theta) {
+int qc2_rx(Qc2Register *reg, int target_qubit, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
-    return apply_1q_gate(reg, target_qubit, cos_ht, -Q_I * sin_ht, -Q_I * sin_ht, cos_ht);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+    return apply_1q_gate(reg, target_qubit, cos_ht, -QC2_I * sin_ht, -QC2_I * sin_ht, cos_ht);
 }
 
-int q_ry(QuantumRegister *reg, int target_qubit, qfloat theta) {
+int qc2_ry(Qc2Register *reg, int target_qubit, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
     return apply_1q_gate(reg, target_qubit, cos_ht, -sin_ht, sin_ht, cos_ht);
 }
 
-int q_rz(QuantumRegister *reg, int target_qubit, qfloat theta) {
+int qc2_rz(Qc2Register *reg, int target_qubit, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
-    return apply_1q_gate(reg, target_qubit, cos_ht - Q_I * sin_ht, Q_0_0, Q_0_0, cos_ht + Q_I * sin_ht);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+    return apply_1q_gate(reg, target_qubit, cos_ht - QC2_I * sin_ht, QC2_0_0, QC2_0_0, cos_ht + QC2_I * sin_ht);
 }
 
-int q_u3(QuantumRegister *reg, int target_qubit, qfloat theta, qfloat phi, qfloat lambda) {
+int qc2_u3(Qc2Register *reg, int target_qubit, qc2_float theta, qc2_float phi, qc2_float lambda) {
     if (!isfinite(theta) || !isfinite(phi) || !isfinite(lambda)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
 
-    cfloat exp_phi = fast_cos(phi) + Q_I * fast_sin(phi);
-    cfloat exp_lambda = fast_cos(lambda) + Q_I * fast_sin(lambda);
-    cfloat exp_phi_lambda = exp_phi * exp_lambda;
+    qc2_complex exp_phi = qc2_internal_fast_cos(phi) + QC2_I * qc2_internal_fast_sin(phi);
+    qc2_complex exp_lambda = qc2_internal_fast_cos(lambda) + QC2_I * qc2_internal_fast_sin(lambda);
+    qc2_complex exp_phi_lambda = exp_phi * exp_lambda;
 
-    cfloat u00 = cos_ht;
-    cfloat u01 = -exp_lambda * sin_ht;
-    cfloat u10 = exp_phi * sin_ht;
-    cfloat u11 = exp_phi_lambda * cos_ht;
+    qc2_complex u00 = cos_ht;
+    qc2_complex u01 = -exp_lambda * sin_ht;
+    qc2_complex u10 = exp_phi * sin_ht;
+    qc2_complex u11 = exp_phi_lambda * cos_ht;
 
     return apply_1q_gate(reg, target_qubit, u00, u01, u10, u11);
 }
 
-int q_cnot(QuantumRegister *reg, int control, int target) {
-    return apply_controlled_gate(reg, control, target, Q_0_0, Q_1_0, Q_1_0, Q_0_0);
+int qc2_cnot(Qc2Register *reg, int control, int target) {
+    return apply_controlled_gate(reg, control, target, QC2_0_0, QC2_1_0, QC2_1_0, QC2_0_0);
 }
 
-int q_cy(QuantumRegister *reg, int control, int target) {
-    return apply_controlled_gate(reg, control, target, Q_0_0, -Q_I, Q_I, Q_0_0);
+int qc2_cy(Qc2Register *reg, int control, int target) {
+    return apply_controlled_gate(reg, control, target, QC2_0_0, -QC2_I, QC2_I, QC2_0_0);
 }
 
-int q_cz(QuantumRegister *reg, int control, int target) {
-    return apply_controlled_gate(reg, control, target, Q_1_0, Q_0_0, Q_0_0, -Q_1_0);
+int qc2_cz(Qc2Register *reg, int control, int target) {
+    return apply_controlled_gate(reg, control, target, QC2_1_0, QC2_0_0, QC2_0_0, -QC2_1_0);
 }
 
-int q_cp(QuantumRegister *reg, int control, int target, qfloat theta) {
+int qc2_cp(Qc2Register *reg, int control, int target, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    cfloat phase = fast_cos(theta) + Q_I * fast_sin(theta);
-    return apply_controlled_gate(reg, control, target, Q_1_0, Q_0_0, Q_0_0, phase);
+    qc2_complex phase = qc2_internal_fast_cos(theta) + QC2_I * qc2_internal_fast_sin(theta);
+    return apply_controlled_gate(reg, control, target, QC2_1_0, QC2_0_0, QC2_0_0, phase);
 }
 
 // OPTIMIZED SWAP
-int q_swap(QuantumRegister *reg, int qubit1, int qubit2) {
+int qc2_swap(Qc2Register *reg, int qubit1, int qubit2) {
     if (!reg) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
@@ -374,9 +374,9 @@ int q_swap(QuantumRegister *reg, int qubit1, int qubit2) {
     // Since we didn't add a SWAP kernel to qc2_opencl.c, let's fallback to CNOT-based SWAP if on device.
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        if (!q_cnot(reg, qubit1, qubit2)) return 0;
-        if (!q_cnot(reg, qubit2, qubit1)) return 0;
-        return q_cnot(reg, qubit1, qubit2);
+        if (!qc2_cnot(reg, qubit1, qubit2)) return 0;
+        if (!qc2_cnot(reg, qubit2, qubit1)) return 0;
+        return qc2_cnot(reg, qubit1, qubit2);
     }
     #endif
 
@@ -429,14 +429,14 @@ int q_swap(QuantumRegister *reg, int qubit1, int qubit2) {
         size_t idxA = idx_base | max_bit;
         size_t idxB = idx_base | min_bit;
 
-        cfloat tmp = reg->amplitudes[idxA];
+        qc2_complex tmp = reg->amplitudes[idxA];
         reg->amplitudes[idxA] = reg->amplitudes[idxB];
         reg->amplitudes[idxB] = tmp;
     }
     return 1;
 }
 
-int q_ccnot(QuantumRegister *reg, int control1, int control2, int target) {
+int qc2_ccnot(Qc2Register *reg, int control1, int control2, int target) {
     if (!reg) return 0;
     if (control1 < 0 || control2 < 0 || target < 0 ||
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
@@ -444,7 +444,7 @@ int q_ccnot(QuantumRegister *reg, int control1, int control2, int target) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        return apply_toffoli_gate_opencl(reg, control1, control2, target, Q_0_0, Q_1_0, Q_1_0, Q_0_0);
+        return qc2_internal_apply_toffoli_gate_opencl(reg, control1, control2, target, QC2_0_0, QC2_1_0, QC2_1_0, QC2_0_0);
     }
     #endif
 
@@ -484,7 +484,7 @@ int q_ccnot(QuantumRegister *reg, int control1, int control2, int target) {
         size_t idx0 = t2 | fixed_bits; // c1=1, c2=1, t=0
         size_t idx1 = idx0 | bit_t;    // c1=1, c2=1, t=1
 
-        cfloat tmp = reg->amplitudes[idx0];
+        qc2_complex tmp = reg->amplitudes[idx0];
         reg->amplitudes[idx0] = reg->amplitudes[idx1];
         reg->amplitudes[idx1] = tmp;
     }
@@ -492,116 +492,116 @@ int q_ccnot(QuantumRegister *reg, int control1, int control2, int target) {
     return 1;
 }
 
-int q_identity(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, Q_1_0);
+int qc2_identity(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, QC2_1_0);
 }
 
-int q_sqrt_x(QuantumRegister *reg, int target_qubit) {
-    qfloat half = Q_1_0 / Q_2_0;
-    cfloat sqrt_half = half + Q_I * half;
-    cfloat sqrt_half_conj = half - Q_I * half;
+int qc2_sqrt_x(Qc2Register *reg, int target_qubit) {
+    qc2_float half = QC2_1_0 / QC2_2_0;
+    qc2_complex sqrt_half = half + QC2_I * half;
+    qc2_complex sqrt_half_conj = half - QC2_I * half;
     return apply_1q_gate(reg, target_qubit, sqrt_half, sqrt_half_conj, sqrt_half_conj, sqrt_half);
 }
 
-int q_sqrt_z(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, Q_I);
+int qc2_sqrt_z(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, QC2_I);
 }
 
-int q_u1(QuantumRegister *reg, int target_qubit, qfloat lambda) {
+int qc2_u1(Qc2Register *reg, int target_qubit, qc2_float lambda) {
     if (!isfinite(lambda)) return 0;
-    cfloat phase = fast_cos(lambda) + Q_I * fast_sin(lambda);
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, phase);
+    qc2_complex phase = qc2_internal_fast_cos(lambda) + QC2_I * qc2_internal_fast_sin(lambda);
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, phase);
 }
 
-int q_u2(QuantumRegister *reg, int target_qubit, qfloat phi, qfloat lambda) {
+int qc2_u2(Qc2Register *reg, int target_qubit, qc2_float phi, qc2_float lambda) {
     if (!isfinite(phi) || !isfinite(lambda)) return 0;
-    qfloat inv_sqrt_2 = Q_1_0 / Q_SQRT(Q_2_0);
-    cfloat exp_phi = fast_cos(phi) + Q_I * fast_sin(phi);
-    cfloat exp_lambda = fast_cos(lambda) + Q_I * fast_sin(lambda);
-    cfloat exp_phi_lambda = exp_phi * exp_lambda;
+    qc2_float inv_sqrt_2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+    qc2_complex exp_phi = qc2_internal_fast_cos(phi) + QC2_I * qc2_internal_fast_sin(phi);
+    qc2_complex exp_lambda = qc2_internal_fast_cos(lambda) + QC2_I * qc2_internal_fast_sin(lambda);
+    qc2_complex exp_phi_lambda = exp_phi * exp_lambda;
     
-    cfloat u00 = inv_sqrt_2;
-    cfloat u01 = -inv_sqrt_2 * exp_lambda;
-    cfloat u10 = inv_sqrt_2 * exp_phi;
-    cfloat u11 = inv_sqrt_2 * exp_phi_lambda;
+    qc2_complex u00 = inv_sqrt_2;
+    qc2_complex u01 = -inv_sqrt_2 * exp_lambda;
+    qc2_complex u10 = inv_sqrt_2 * exp_phi;
+    qc2_complex u11 = inv_sqrt_2 * exp_phi_lambda;
     
     return apply_1q_gate(reg, target_qubit, u00, u01, u10, u11);
 }
 
-int q_p_dagger(QuantumRegister *reg, int target_qubit) {
-    return apply_1q_gate(reg, target_qubit, Q_1_0, Q_0_0, Q_0_0, -Q_I);
+int qc2_p_dagger(Qc2Register *reg, int target_qubit) {
+    return apply_1q_gate(reg, target_qubit, QC2_1_0, QC2_0_0, QC2_0_0, -QC2_I);
 }
 
-int q_hadamard_row(QuantumRegister *reg, int first_qubit, int num_qubits) {
+int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits) {
     if (!reg) return 0;
     if (first_qubit < 0 || num_qubits < 1) return 0;
     if (first_qubit >= reg->n_qubits || num_qubits > reg->n_qubits - first_qubit) return 0;
     
     for (int i = 0; i < num_qubits; i++) {
-        if (!q_hadamard(reg, first_qubit + i)) return 0;
+        if (!qc2_hadamard(reg, first_qubit + i)) return 0;
     }
     return 1;
 }
 
-int q_walsh(QuantumRegister *reg) {
+int qc2_walsh(Qc2Register *reg) {
     if (!reg) return 0;
-    return q_hadamard_row(reg, 0, reg->n_qubits);
+    return qc2_hadamard_row(reg, 0, reg->n_qubits);
 }
 
-int q_ch(QuantumRegister *reg, int control, int target) {
-    qfloat inv_sqrt_2 = Q_1_0 / Q_SQRT(Q_2_0);
+int qc2_ch(Qc2Register *reg, int control, int target) {
+    qc2_float inv_sqrt_2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
     return apply_controlled_gate(reg, control, target, inv_sqrt_2, inv_sqrt_2, inv_sqrt_2, -inv_sqrt_2);
 }
 
-int q_cs(QuantumRegister *reg, int control, int target) {
-    return apply_controlled_gate(reg, control, target, Q_1_0, Q_0_0, Q_0_0, Q_I);
+int qc2_cs(Qc2Register *reg, int control, int target) {
+    return apply_controlled_gate(reg, control, target, QC2_1_0, QC2_0_0, QC2_0_0, QC2_I);
 }
 
-int q_ct(QuantumRegister *reg, int control, int target) {
-    return apply_controlled_gate(reg, control, target, Q_1_0, Q_0_0, Q_0_0, Q_CEXP(Q_I * Q_PI_QUARTER));
+int qc2_ct(Qc2Register *reg, int control, int target) {
+    return apply_controlled_gate(reg, control, target, QC2_1_0, QC2_0_0, QC2_0_0, QC2_CEXP(QC2_I * QC2_PI_QUARTER));
 }
 
-int q_crx(QuantumRegister *reg, int control, int target, qfloat theta) {
+int qc2_crx(Qc2Register *reg, int control, int target, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
-    return apply_controlled_gate(reg, control, target, cos_ht, -Q_I * sin_ht, -Q_I * sin_ht, cos_ht);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+    return apply_controlled_gate(reg, control, target, cos_ht, -QC2_I * sin_ht, -QC2_I * sin_ht, cos_ht);
 }
 
-int q_cry(QuantumRegister *reg, int control, int target, qfloat theta) {
+int qc2_cry(Qc2Register *reg, int control, int target, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
     return apply_controlled_gate(reg, control, target, cos_ht, -sin_ht, sin_ht, cos_ht);
 }
 
-int q_crz(QuantumRegister *reg, int control, int target, qfloat theta) {
+int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta) {
     if (!isfinite(theta)) return 0;
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
-    return apply_controlled_gate(reg, control, target, cos_ht - Q_I * sin_ht, Q_0_0, Q_0_0, cos_ht + Q_I * sin_ht);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+    return apply_controlled_gate(reg, control, target, cos_ht - QC2_I * sin_ht, QC2_0_0, QC2_0_0, cos_ht + QC2_I * sin_ht);
 }
 
-int q_cu1(QuantumRegister *reg, int control, int target, qfloat lambda) {
+int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda) {
     if (!isfinite(lambda)) return 0;
-    cfloat phase = fast_cos(lambda) + Q_I * fast_sin(lambda);
-    return apply_controlled_gate(reg, control, target, Q_1_0, Q_0_0, Q_0_0, phase);
+    qc2_complex phase = qc2_internal_fast_cos(lambda) + QC2_I * qc2_internal_fast_sin(lambda);
+    return apply_controlled_gate(reg, control, target, QC2_1_0, QC2_0_0, QC2_0_0, phase);
 }
 
-int q_iswap(QuantumRegister *reg, int qubit1, int qubit2) {
+int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2) {
     if (!reg) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        if (!q_swap(reg, qubit1, qubit2)) return 0;
-        if (!q_phase(reg, qubit1)) return 0;
-        if (!q_phase(reg, qubit2)) return 0;
-        return q_cz(reg, qubit1, qubit2);
+        if (!qc2_swap(reg, qubit1, qubit2)) return 0;
+        if (!qc2_phase(reg, qubit1)) return 0;
+        if (!qc2_phase(reg, qubit2)) return 0;
+        return qc2_cz(reg, qubit1, qubit2);
     }
     #endif
 
@@ -627,86 +627,86 @@ int q_iswap(QuantumRegister *reg, int qubit1, int qubit2) {
         size_t idx10 = idx_base | max_bit;
         //size_t idx11 = idx_base | min_bit | max_bit;
 
-        cfloat amp01 = reg->amplitudes[idx01];
-        cfloat amp10 = reg->amplitudes[idx10];
+        qc2_complex amp01 = reg->amplitudes[idx01];
+        qc2_complex amp10 = reg->amplitudes[idx10];
 
-        reg->amplitudes[idx01] = Q_I * amp10;
-        reg->amplitudes[idx10] = Q_I * amp01;
+        reg->amplitudes[idx01] = QC2_I * amp10;
+        reg->amplitudes[idx10] = QC2_I * amp01;
     }
     return 1;
 }
 
-int q_sqrt_cnot(QuantumRegister *reg, int control, int target) {
-    qfloat half = Q_1_0 / Q_2_0;
-    cfloat sqrt_half = half + Q_I * half;
-    cfloat sqrt_half_conj = half - Q_I * half;
+int qc2_sqrt_cnot(Qc2Register *reg, int control, int target) {
+    qc2_float half = QC2_1_0 / QC2_2_0;
+    qc2_complex sqrt_half = half + QC2_I * half;
+    qc2_complex sqrt_half_conj = half - QC2_I * half;
     return apply_controlled_gate(reg, control, target, sqrt_half, sqrt_half_conj, sqrt_half_conj, sqrt_half);
 }
 
-int q_rxx(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta) {
+int qc2_rxx(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta) {
     if (!reg || !isfinite(theta)) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
 
     return apply_2q_unitary(reg, qubit1, qubit2,
-                            cos_ht, Q_0_0, Q_0_0, -Q_I * sin_ht,
-                            Q_0_0, cos_ht, -Q_I * sin_ht, Q_0_0,
-                            Q_0_0, -Q_I * sin_ht, cos_ht, Q_0_0,
-                            -Q_I * sin_ht, Q_0_0, Q_0_0, cos_ht);
+                            cos_ht, QC2_0_0, QC2_0_0, -QC2_I * sin_ht,
+                            QC2_0_0, cos_ht, -QC2_I * sin_ht, QC2_0_0,
+                            QC2_0_0, -QC2_I * sin_ht, cos_ht, QC2_0_0,
+                            -QC2_I * sin_ht, QC2_0_0, QC2_0_0, cos_ht);
 }
 
-int q_ryy(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta) {
+int qc2_ryy(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta) {
     if (!reg || !isfinite(theta)) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
 
     return apply_2q_unitary(reg, qubit1, qubit2,
-                            cos_ht, Q_0_0, Q_0_0, Q_I * sin_ht,
-                            Q_0_0, cos_ht, -Q_I * sin_ht, Q_0_0,
-                            Q_0_0, -Q_I * sin_ht, cos_ht, Q_0_0,
-                            Q_I * sin_ht, Q_0_0, Q_0_0, cos_ht);
+                            cos_ht, QC2_0_0, QC2_0_0, QC2_I * sin_ht,
+                            QC2_0_0, cos_ht, -QC2_I * sin_ht, QC2_0_0,
+                            QC2_0_0, -QC2_I * sin_ht, cos_ht, QC2_0_0,
+                            QC2_I * sin_ht, QC2_0_0, QC2_0_0, cos_ht);
 }
 
-int q_rzz(QuantumRegister *reg, int qubit1, int qubit2, qfloat theta) {
+int qc2_rzz(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta) {
     if (!reg || !isfinite(theta)) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
-    qfloat half_theta = theta / Q_2_0;
-    qfloat cos_ht = fast_cos(half_theta);
-    qfloat sin_ht = fast_sin(half_theta);
-    cfloat exp_minus = cos_ht - Q_I * sin_ht;
-    cfloat exp_plus = cos_ht + Q_I * sin_ht;
+    qc2_float half_theta = theta / QC2_2_0;
+    qc2_float cos_ht = qc2_internal_fast_cos(half_theta);
+    qc2_float sin_ht = qc2_internal_fast_sin(half_theta);
+    qc2_complex exp_minus = cos_ht - QC2_I * sin_ht;
+    qc2_complex exp_plus = cos_ht + QC2_I * sin_ht;
 
     return apply_2q_unitary(reg, qubit1, qubit2,
-                            exp_minus, Q_0_0, Q_0_0, Q_0_0,
-                            Q_0_0, exp_plus, Q_0_0, Q_0_0,
-                            Q_0_0, Q_0_0, exp_plus, Q_0_0,
-                            Q_0_0, Q_0_0, Q_0_0, exp_minus);
+                            exp_minus, QC2_0_0, QC2_0_0, QC2_0_0,
+                            QC2_0_0, exp_plus, QC2_0_0, QC2_0_0,
+                            QC2_0_0, QC2_0_0, exp_plus, QC2_0_0,
+                            QC2_0_0, QC2_0_0, QC2_0_0, exp_minus);
 }
 
-int q_ecr(QuantumRegister *reg, int qubit1, int qubit2) {
+int qc2_ecr(Qc2Register *reg, int qubit1, int qubit2) {
     if (!reg) return 0;
     if (qubit1 < 0 || qubit2 < 0 || qubit1 >= reg->n_qubits || qubit2 >= reg->n_qubits) return 0;
     if (qubit1 == qubit2) return 0;
 
-    qfloat s = Q_1_0 / Q_SQRT(Q_2_0);
+    qc2_float s = QC2_1_0 / QC2_SQRT(QC2_2_0);
     return apply_2q_unitary(reg, qubit1, qubit2,
-                            Q_0_0, Q_0_0, s, Q_I * s,
-                            Q_0_0, Q_0_0, Q_I * s, s,
-                            s, -Q_I * s, Q_0_0, Q_0_0,
-                            -Q_I * s, s, Q_0_0, Q_0_0);
+                            QC2_0_0, QC2_0_0, s, QC2_I * s,
+                            QC2_0_0, QC2_0_0, QC2_I * s, s,
+                            s, -QC2_I * s, QC2_0_0, QC2_0_0,
+                            -QC2_I * s, s, QC2_0_0, QC2_0_0);
 }
 
-int q_fredkin(QuantumRegister *reg, int control, int target1, int target2) {
+int qc2_fredkin(Qc2Register *reg, int control, int target1, int target2) {
     if (!reg) return 0;
     if (control < 0 || target1 < 0 || target2 < 0 ||
         control >= reg->n_qubits || target1 >= reg->n_qubits || target2 >= reg->n_qubits) return 0;
@@ -714,7 +714,7 @@ int q_fredkin(QuantumRegister *reg, int control, int target1, int target2) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        return apply_fredkin_gate_opencl(reg, control, target1, target2);
+        return qc2_internal_apply_fredkin_gate_opencl(reg, control, target1, target2);
     }
     #endif
 
@@ -751,7 +751,7 @@ int q_fredkin(QuantumRegister *reg, int control, int target1, int target2) {
         size_t idx_t1_0_t2_1 = idx_base | bit_t2;
         size_t idx_t1_1_t2_0 = idx_base | bit_t1;
 
-        cfloat tmp = reg->amplitudes[idx_t1_0_t2_1];
+        qc2_complex tmp = reg->amplitudes[idx_t1_0_t2_1];
         reg->amplitudes[idx_t1_0_t2_1] = reg->amplitudes[idx_t1_1_t2_0];
         reg->amplitudes[idx_t1_1_t2_0] = tmp;
     }
@@ -759,7 +759,7 @@ int q_fredkin(QuantumRegister *reg, int control, int target1, int target2) {
     return 1;
 }
 
-int q_cch(QuantumRegister *reg, int control1, int control2, int target) {
+int qc2_cch(Qc2Register *reg, int control1, int control2, int target) {
     if (!reg) return 0;
     if (control1 < 0 || control2 < 0 || target < 0 ||
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
@@ -767,7 +767,7 @@ int q_cch(QuantumRegister *reg, int control1, int control2, int target) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        sync_to_host(reg);
+        qc2_internal_sync_to_host(reg);
     }
     #endif
 
@@ -792,7 +792,7 @@ int q_cch(QuantumRegister *reg, int control1, int control2, int target) {
     size_t bit_t = 1ULL << target;
     size_t fixed_bits = bit_c1 | bit_c2;
     
-    qfloat inv_sqrt_2 = Q_1_0 / Q_SQRT(Q_2_0);
+    qc2_float inv_sqrt_2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
 
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
@@ -805,8 +805,8 @@ int q_cch(QuantumRegister *reg, int control1, int control2, int target) {
         size_t idx0 = t2 | fixed_bits;
         size_t idx1 = idx0 | bit_t;
         
-        cfloat a0 = reg->amplitudes[idx0];
-        cfloat a1 = reg->amplitudes[idx1];
+        qc2_complex a0 = reg->amplitudes[idx0];
+        qc2_complex a1 = reg->amplitudes[idx1];
         
         reg->amplitudes[idx0] = (a0 + a1) * inv_sqrt_2;
         reg->amplitudes[idx1] = (a0 - a1) * inv_sqrt_2;
@@ -814,14 +814,14 @@ int q_cch(QuantumRegister *reg, int control1, int control2, int target) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        sync_to_device(reg);
+        qc2_internal_sync_to_device(reg);
     }
     #endif
 
     return 1;
 }
 
-int q_ccz(QuantumRegister *reg, int control1, int control2, int target) {
+int qc2_ccz(Qc2Register *reg, int control1, int control2, int target) {
     if (!reg) return 0;
     if (control1 < 0 || control2 < 0 || target < 0 ||
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
@@ -829,7 +829,7 @@ int q_ccz(QuantumRegister *reg, int control1, int control2, int target) {
 
     #if defined(QC2_USE_OPENCL)
     if (reg->device_amplitudes) {
-        return apply_ccz_gate_opencl(reg, control1, control2, target);
+        return qc2_internal_apply_ccz_gate_opencl(reg, control1, control2, target);
     }
     #endif
 
@@ -869,7 +869,7 @@ int q_ccz(QuantumRegister *reg, int control1, int control2, int target) {
     return 1;
 }
 
-int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat theta) {
+int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float theta) {
     if (!reg || !isfinite(theta)) return 0;
     if (control1 < 0 || control2 < 0 || target < 0 ||
         control1 >= reg->n_qubits || control2 >= reg->n_qubits || target >= reg->n_qubits) return 0;
@@ -879,7 +879,7 @@ int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat t
     size_t eighth_dim = dim >> 3;
 
     #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) sync_to_host(reg);
+    if (reg->device_amplitudes) qc2_internal_sync_to_host(reg);
     #endif
 
     int q_sorted[3] = {control1, control2, target};
@@ -900,7 +900,7 @@ int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat t
     size_t bit_t = 1ULL << target;
     size_t fixed_bits = bit_c1 | bit_c2 | bit_t;
 
-    cfloat phase = fast_cos(theta) + Q_I * fast_sin(theta);
+    qc2_complex phase = qc2_internal_fast_cos(theta) + QC2_I * qc2_internal_fast_sin(theta);
 
     #if defined(QC2_USE_OPENMP)
     #pragma omp parallel for
@@ -915,21 +915,21 @@ int q_ccp(QuantumRegister *reg, int control1, int control2, int target, qfloat t
     }
 
     #if defined(QC2_USE_OPENCL)
-    if (reg->device_amplitudes) sync_to_device(reg);
+    if (reg->device_amplitudes) qc2_internal_sync_to_device(reg);
     #endif
 
     return 1;
 }
 
-int q_p(QuantumRegister *reg, int target_qubit) {
-    return q_phase(reg, target_qubit);
+int qc2_p(Qc2Register *reg, int target_qubit) {
+    return qc2_phase(reg, target_qubit);
 }
 
-int q_cz_equiv(QuantumRegister *reg, int control, int target) {
-    return q_cz(reg, control, target);
+int qc2_cz_equiv(Qc2Register *reg, int control, int target) {
+    return qc2_cz(reg, control, target);
 }
 
-int q_toffoli(QuantumRegister *reg, int control1, int control2, int target) {
-    return q_ccnot(reg, control1, control2, target);
+int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target) {
+    return qc2_ccnot(reg, control1, control2, target);
 }
 

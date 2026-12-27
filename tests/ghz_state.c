@@ -1,4 +1,10 @@
 #include "../qc2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#if defined(QC2_USE_OPENMP)
+#include <omp.h>
+#endif
 
 #define DEFAULT_QUBITS 4
 
@@ -33,7 +39,7 @@ int main(int argc, const char *argv[]) {
     printf("Expected Entanglement: |00...0> + |11...1>\n");
 
     double start_time = get_time_sec();
-    QuantumRegister *reg = create_register(n_qubits);
+    Qc2Register *reg = qc2_create_register(n_qubits);
     if (!reg) {
         fprintf(stderr, "Failed to allocate register for %d qubits.\n", n_qubits);
         qc2_destroy();
@@ -41,36 +47,36 @@ int main(int argc, const char *argv[]) {
     }
 
     printf("1. Applying Hadamard to Q0...\n");
-    q_hadamard(reg, 0);
+    qc2_hadamard(reg, 0);
 
     printf("2. Entangling chain (CNOTs 0->1, 1->2...)\n");
     for (int i = 0; i < n_qubits - 1; i++) {
-        q_cnot(reg, i, i + 1);
+        qc2_cnot(reg, i, i + 1);
     }
 
     double end_comp = get_time_sec();
     printf("State preparation took: %.4f seconds\n", end_comp - start_time);
 
     // Pre-measurement verification of GHZ amplitudes and probability
-    const qfloat inv_s2 = Q_1_0 / Q_SQRT(Q_2_0);
-    qfloat p0 = get_prob_one(reg, 0); // Also syncs OpenCL host memory if enabled
-    int state_ok = (Q_ABS(p0 - Q_0_5) < Q_TEST_TOLERANCE) &&
-                   (Q_ABS(Q_CREAL(reg->amplitudes[0]) - inv_s2) < Q_TEST_TOLERANCE) &&
-                   (Q_ABS(Q_CREAL(reg->amplitudes[reg->dim - 1]) - inv_s2) < Q_TEST_TOLERANCE);
+    const qc2_float inv_s2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
+    qc2_float p0 = qc2_get_prob_one(reg, 0); // Also syncs OpenCL host memory if enabled
+    int state_ok = (QC2_ABS(p0 - QC2_0_5) < QC2_TEST_TOLERANCE) &&
+                   (QC2_ABS(QC2_CREAL(reg->amplitudes[0]) - inv_s2) < QC2_TEST_TOLERANCE) &&
+                   (QC2_ABS(QC2_CREAL(reg->amplitudes[reg->dim - 1]) - inv_s2) < QC2_TEST_TOLERANCE);
 
     if (!state_ok) {
         printf("\nFAILURE: Pre-measurement GHZ state verification failed!\n");
     }
 
     printf("3. Measuring all qubits...\n");
-    int first_measure = measure(reg, 0);
+    int first_measure = qc2_measure(reg, 0);
     int correlated = 1;
 
     char *result_str = malloc((size_t)n_qubits + 1);
     if (result_str) {
         result_str[0] = (char)('0' + first_measure);
         for (int i = 1; i < n_qubits; i++) {
-            int m = measure(reg, i);
+            int m = qc2_measure(reg, i);
             result_str[i] = (char)('0' + m);
             if (m != first_measure) correlated = 0;
         }
@@ -84,7 +90,7 @@ int main(int argc, const char *argv[]) {
         free(result_str);
     } else {
         for (int i = 1; i < n_qubits; i++) {
-            int m = measure(reg, i);
+            int m = qc2_measure(reg, i);
             if (m != first_measure) correlated = 0;
         }
     }
@@ -95,7 +101,7 @@ int main(int argc, const char *argv[]) {
         printf("\nFAILURE: Qubits are NOT correlated or state was invalid!\n");
     }
 
-    destroy_register(reg);
+    qc2_destroy_register(reg);
     qc2_destroy();
     return (state_ok && correlated) ? 0 : 1;
 }

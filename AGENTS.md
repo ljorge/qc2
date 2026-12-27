@@ -10,8 +10,8 @@ The project started as a basic quantum simulation tool and has evolved into a hi
 
 **Key Modifications:**
 
-- Refactored from individual qubits to a unified **State Vector** (`QuantumRegister`) architecture to support entanglement.
-- Abstracted floating-point precision using `qfloat` and `cfloat` types.
+- Refactored from individual qubits to a unified **State Vector** (`Qc2Register`) architecture to support entanglement.
+- Abstracted floating-point precision using `qc2_float` and `qc2_complex` types.
 - Implemented a comprehensive test suite with parametric sweeps for universal gates.
 
 ## Architecture
@@ -28,10 +28,10 @@ The project started as a basic quantum simulation tool and has evolved into a hi
 
 ### Quantum Register
 
-The core structure is `QuantumRegister`, representing a system of $N$ qubits.
+The core structure is `Qc2Register`, representing a system of $N$ qubits.
 
-- **State Vector:** Stores $2^N$ complex amplitudes (`cfloat`).
-- **Memory Layout:** Contiguous array, 64-byte aligned using `posix_memalign` (Linux/Posix) or `_aligned_malloc` (Windows) to maximize CPU cache efficiency and AVX vectorization potential.
+- **State Vector:** Stores $2^N$ complex amplitudes (`qc2_complex`).
+- **Memory Layout:** Contiguous array, 64-byte aligned using ISO C11 `aligned_alloc` (or `_aligned_malloc` on Windows) to maximize CPU cache efficiency and AVX vectorization potential.
 
 ### Precision Abstraction
 
@@ -41,7 +41,7 @@ The library supports seamless switching between precisions via compile-time cons
 - **`QC2_USE_DOUBLE`**: Standard `double` (balanced).
 - **`QC2_USE_LONG_DOUBLE`**: Extended precision `long double` (highest accuracy).
 
-Defined via `qfloat`, `cfloat` types and `Q_*` macros (`Q_SIN`, `Q_PI`, `Q_1_0`, etc.).
+Defined via `qc2_float`, `qc2_complex` types and `QC2_*` macros (`QC2_SIN`, `QC2_PI`, `QC2_1_0`, etc.).
 
 ## Optimizations
 
@@ -122,7 +122,7 @@ Tests are located in `tests/test_suite.c`.
 
 - **Unit Tests:** Verify individual gates (Pauli, Hadamard, Phase, CNOT, etc.) against expected probabilities.
 - **Combinatorial Sweep:** The `U3` gate is tested against millions of parameter combinations ($\theta, \phi, \lambda$) to ensure numerical stability across the Bloch sphere.
-- **Tolerance:** Comparisons use `Q_TEST_TOLERANCE` (0.01) to account for floating-point drift.
+- **Tolerance:** Comparisons use `QC2_TEST_TOLERANCE` (0.01) to account for floating-point drift.
 
 ## Documentation
 
@@ -147,10 +147,12 @@ The project uses **Doxygen** to generate API documentation.
 
 ### Implementation Patterns
 
+- **Standard**: Built with strict ISO C11 (`-std=c11`) and checked with `cppcheck --std=c11`.
+- **Namespace**: All public functions use `qc2_*`, public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
 - **Bit-insertion**: Used in `apply_1q_gate()` and `apply_controlled_gate()` for O(N/2) parallelism
 - **OpenMP**: `#pragma omp parallel for` on all loops over state vector
-- **Memory**: 64-byte aligned using `posix_memalign` (or `_aligned_malloc` on Windows)
-- **Types**: `qfloat` (real), `cfloat` (complex) - precision abstracted via macros
+- **Memory**: 64-byte aligned using ISO C11 `aligned_alloc` (or `_aligned_malloc` on Windows)
+- **Types**: `qc2_float` (real), `qc2_complex` (complex) - precision abstracted via `QC2_*` macros
 
 ### Adding New Gates
 
@@ -161,4 +163,4 @@ The project uses **Doxygen** to generate API documentation.
 
 ### Precision Constants
 
-Use `Q_*` macros defined in `qc2.h`: `Q_0_0`, `Q_0_25`, `Q_0_5`, `Q_0_75`, `Q_1_0`, `Q_2_0`, `Q_4_0`, `Q_PI`, `Q_E`, etc.
+Use `QC2_*` macros defined in `qc2.h`: `QC2_0_0`, `QC2_0_25`, `QC2_0_5`, `QC2_0_75`, `QC2_1_0`, `QC2_2_0`, `QC2_4_0`, `QC2_PI`, `QC2_E`, etc.
