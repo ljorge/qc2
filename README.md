@@ -625,6 +625,7 @@ You can pass these variables to `make` to configure the build:
 | `ALIGNED_MEMORY`   | `1`      | Enable aligned memory allocation (`1` or `0`).                |
 | `USE_TRIG_TABLES`  | `0`      | Use linearly interpolated trig lookup tables (`1` or `0`).    |
 | `DEBUG`            | `0`      | Enable debug symbols and disable optimizations (`1` or `0`).  |
+| `PORTABLE`         | `0`      | Omit `-march=native` in release builds (`1` or `0`).          |
 | `SANITIZE`         | `0`      | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`1`/`0`). |
 | `TSAN`             | `0`      | Enable ThreadSanitizer (`1`/`0`; mutually exclusive with `SANITIZE=1`). |
 | `U3_TEST_STEP_DEG` | `10`     | Step size (degrees) for U3 sweep test.                        |
@@ -638,6 +639,11 @@ You can pass these variables to `make` to configure the build:
 ```bash
 # Generate test datasets (Required for QML tests)
 python3 scripts/preprocess_qml.py
+
+# Build with CMake (Linux / Windows MSVC / BSD — 64-bit only)
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
 
 # Standard Test Run
 make test

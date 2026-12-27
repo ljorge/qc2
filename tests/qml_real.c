@@ -42,7 +42,7 @@ static void encode_data(Qc2Register *reg, const float *vector) {
     memset(reg->amplitudes, 0, reg->dim * sizeof(qc2_complex));
     for (size_t i = 0; i < FEATURE_DIM; i++) {
         if (i < reg->dim) {
-            reg->amplitudes[i] = (qc2_float)(vector[i] / norm);
+            reg->amplitudes[i] = qc2_cfrom_real((qc2_float)(vector[i] / norm));
         }
     }
 }

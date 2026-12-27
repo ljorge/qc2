@@ -5,7 +5,7 @@
 #include "qc2_internal.h"
 
 #if defined(QC2_USE_OPENCL)
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__) && !defined(_MSC_VER)
 #include <stdatomic.h>
 static atomic_flag qc2_cl_spinlock = ATOMIC_FLAG_INIT;
 static void qc2_cl_lock(void) {
@@ -13,6 +13,15 @@ static void qc2_cl_lock(void) {
 }
 static void qc2_cl_unlock(void) {
     atomic_flag_clear_explicit(&qc2_cl_spinlock, memory_order_release);
+}
+#elif defined(_MSC_VER)
+#include <intrin.h>
+static volatile long qc2_cl_spinlock = 0;
+static void qc2_cl_lock(void) {
+    while (_InterlockedExchange(&qc2_cl_spinlock, 1) != 0) {}
+}
+static void qc2_cl_unlock(void) {
+    _InterlockedExchange(&qc2_cl_spinlock, 0);
 }
 #else
 static void qc2_cl_lock(void) {}
@@ -599,7 +608,7 @@ int qc2_internal_opencl_init_register(Qc2Register *reg) {
     reg->device_dirty = 0;
 
     // Initialize with zeros or default pattern
-    qc2_complex zero_pattern = QC2_0_0 + QC2_0_0 * QC2_I;
+    qc2_complex zero_pattern = qc2_cmplx(QC2_0_0, QC2_0_0);
     if (CL_TARGET_OPENCL_VERSION >= 120) {
         err = clEnqueueFillBuffer(cl_queue, reg->device_amplitudes, &zero_pattern, sizeof(qc2_complex), 0, reg->dim * sizeof(qc2_complex), 0, NULL, NULL);
     } else {
@@ -639,7 +648,7 @@ void qc2_internal_opencl_free_register(Qc2Register *reg) {
 void qc2_internal_opencl_reset_register(Qc2Register *reg) {
     if (!reg || !reg->device_amplitudes || !cl_queue) return;
     cl_int err;
-    qc2_complex zero_pattern = QC2_0_0 + QC2_0_0 * QC2_I;
+    qc2_complex zero_pattern = qc2_cmplx(QC2_0_0, QC2_0_0);
 
     if (CL_TARGET_OPENCL_VERSION >= 120) {
         err = clEnqueueFillBuffer(cl_queue, reg->device_amplitudes, &zero_pattern, sizeof(qc2_complex), 0, reg->dim * sizeof(qc2_complex), 0, NULL, NULL);

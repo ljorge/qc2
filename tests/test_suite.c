@@ -77,7 +77,7 @@ static void test_single_qubit_gates(void) {
     Qc2Register *r = qc2_create_register(1);
     qc2_pauli_x(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "Pauli-X (|0> -> |1>)");
-    assert_amp(r, 1, QC2_1_0, "Pauli-X amp");
+    assert_amp(r, 1, qc2_cfrom_real(QC2_1_0), "Pauli-X amp");
     qc2_destroy_register(r);
 
     // Pauli Y (|0> -> i|1>)
@@ -92,20 +92,20 @@ static void test_single_qubit_gates(void) {
     qc2_pauli_x(r, 0); // |1>
     qc2_pauli_z(r, 0); // -|1>
     assert_prob(r, 0, 1, QC2_1_0, "Pauli-Z (|1> -> -|1>) [Check Prob]");
-    assert_amp(r, 1, -QC2_1_0, "Pauli-Z amp");
+    assert_amp(r, 1, qc2_cfrom_real(-QC2_1_0), "Pauli-Z amp");
     qc2_destroy_register(r);
 
     // Hadamard: H|0> = |+> and H|1> = |->
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 1, QC2_0_5, "Hadamard (|0> -> |+>)");
-    assert_amp(r, 0, inv_s2, "Hadamard |+> amp[0]");
-    assert_amp(r, 1, inv_s2, "Hadamard |+> amp[1]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "Hadamard |+> amp[0]");
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "Hadamard |+> amp[1]");
     qc2_reset(r);
     qc2_pauli_x(r, 0);
     qc2_hadamard(r, 0);
-    assert_amp(r, 0, inv_s2, "Hadamard |-> amp[0]");
-    assert_amp(r, 1, -inv_s2, "Hadamard |-> amp[1]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "Hadamard |-> amp[0]");
+    assert_amp(r, 1, qc2_cfrom_real(-inv_s2), "Hadamard |-> amp[1]");
     qc2_destroy_register(r);
 
     // Phase (S) Gate: S(|+>) = (|0> + i|1>)/sqrt(2)
@@ -113,7 +113,7 @@ static void test_single_qubit_gates(void) {
     qc2_hadamard(r, 0);
     qc2_phase(r, 0);
     assert_prob(r, 0, 1, QC2_0_5, "Phase (S) on |+>");
-    assert_amp(r, 1, QC2_I * inv_s2, "Phase (S) amp[1] on |+>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "Phase (S) amp[1] on |+>");
     qc2_destroy_register(r);
 
     // T Gate: T|1> = e^(i*pi/4)|1>, T^2 = S, T^4 = Z
@@ -121,7 +121,7 @@ static void test_single_qubit_gates(void) {
     qc2_pauli_x(r, 0); // |1>
     qc2_t_gate(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "T Gate on |1> (Check Prob)");
-    assert_amp(r, 1, QC2_CEXP(QC2_I * QC2_PI_QUARTER), "T Gate amp[1] on |1>");
+    assert_amp(r, 1, QC2_CEXP(qc2_cmplx(QC2_0_0, QC2_PI_QUARTER)), "T Gate amp[1] on |1>");
     qc2_t_gate(r, 0);
     assert_amp(r, 1, QC2_I, "T^2 = S amp[1] on |1>");
     qc2_reset(r);
@@ -140,23 +140,23 @@ static void test_rotations(void) {
     Qc2Register *r = qc2_create_register(1);
     qc2_rx(r, 0, QC2_PI);
     assert_prob(r, 0, 1, QC2_1_0, "RX(PI) similar to X");
-    assert_amp(r, 1, -QC2_I, "RX(PI) amp[1] = -i");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, -QC2_1_0), "RX(PI) amp[1] = -i");
     qc2_destroy_register(r);
 
     // RY(PI/2)|0> = (|0> + |1>)/sqrt(2)
     r = qc2_create_register(1);
     qc2_ry(r, 0, QC2_PI_HALF);
     assert_prob(r, 0, 1, QC2_0_5, "RY(PI/2) superposition");
-    assert_amp(r, 0, inv_s2, "RY(PI/2) amp[0] = 1/sqrt(2)");
-    assert_amp(r, 1, inv_s2, "RY(PI/2) amp[1] = 1/sqrt(2)");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "RY(PI/2) amp[0] = 1/sqrt(2)");
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "RY(PI/2) amp[1] = 1/sqrt(2)");
     qc2_destroy_register(r);
 
     // RZ(PI) on |+> -> (-i|0> + i|1>)/sqrt(2) -> H -> |1>
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
     qc2_rz(r, 0, QC2_PI);
-    assert_amp(r, 0, -QC2_I * inv_s2, "RZ(PI) on |+> amp[0] = -i/sqrt(2)");
-    assert_amp(r, 1, QC2_I * inv_s2, "RZ(PI) on |+> amp[1] = i/sqrt(2)");
+    assert_amp(r, 0, qc2_cmplx(QC2_0_0, -inv_s2), "RZ(PI) on |+> amp[0] = -i/sqrt(2)");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "RZ(PI) on |+> amp[1] = i/sqrt(2)");
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "RZ(PI) equivalent to Z (verified via H-Z-H = X)");
     qc2_destroy_register(r);
@@ -182,8 +182,8 @@ static void test_rotations(void) {
                 (void)qc2_get_prob_one(r, 0); // Sync OpenCL if active
 
                 qc2_float half_t = theta / QC2_2_0;
-                qc2_complex exp_a0 = QC2_COS(half_t);
-                qc2_complex exp_a1 = (QC2_COS(phi) + QC2_I * QC2_SIN(phi)) * QC2_SIN(half_t);
+                qc2_complex exp_a0 = qc2_cfrom_real(QC2_COS(half_t));
+                qc2_complex exp_a1 = qc2_cscale(qc2_cmplx(QC2_COS(phi), QC2_SIN(phi)), QC2_SIN(half_t));
 
                 qc2_float err0_re = QC2_ABS(QC2_CREAL(r->amplitudes[0]) - QC2_CREAL(exp_a0));
                 qc2_float err0_im = QC2_ABS(QC2_CIMAG(r->amplitudes[0]) - QC2_CIMAG(exp_a0));
@@ -221,8 +221,8 @@ static void test_rotations(void) {
                 (void)qc2_get_prob_one(r, 0); // Sync OpenCL if active
 
                 qc2_float half_t = theta / QC2_2_0;
-                qc2_complex exp_a0 = -(QC2_COS(lambda) + QC2_I * QC2_SIN(lambda)) * QC2_SIN(half_t);
-                qc2_complex exp_a1 = (QC2_COS(phi + lambda) + QC2_I * QC2_SIN(phi + lambda)) * QC2_COS(half_t);
+                qc2_complex exp_a0 = qc2_cscale(qc2_cmplx(QC2_COS(lambda), QC2_SIN(lambda)), -QC2_SIN(half_t));
+                qc2_complex exp_a1 = qc2_cscale(qc2_cmplx(QC2_COS(phi + lambda), QC2_SIN(phi + lambda)), QC2_COS(half_t));
 
                 qc2_float err0_re = QC2_ABS(QC2_CREAL(r->amplitudes[0]) - QC2_CREAL(exp_a0));
                 qc2_float err0_im = QC2_ABS(QC2_CIMAG(r->amplitudes[0]) - QC2_CIMAG(exp_a0));
@@ -380,7 +380,7 @@ static void test_new_single_qubit_gates(void) {
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
     qc2_sqrt_z(r, 0);
-    assert_amp(r, 1, QC2_I * inv_s2, "sqrt(Z) phase on |+>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "sqrt(Z) phase on |+>");
     qc2_sqrt_z(r, 0);
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "sqrt(Z)^2 = Z (via H-Z-H = X)");
@@ -390,13 +390,13 @@ static void test_new_single_qubit_gates(void) {
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
     qc2_u1(r, 0, QC2_PI);
-    assert_amp(r, 1, -inv_s2, "U1(PI) on |+> amp[1] = -1/sqrt(2)");
+    assert_amp(r, 1, qc2_cfrom_real(-inv_s2), "U1(PI) on |+> amp[1] = -1/sqrt(2)");
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 1, QC2_1_0, "U1(PI) = Z (via H-Z-H = X)");
     qc2_reset(r);
     qc2_hadamard(r, 0);
     qc2_u1(r, 0, QC2_PI_HALF);
-    assert_amp(r, 1, QC2_I * inv_s2, "U1(PI/2) on |+> amp[1] = i/sqrt(2)");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "U1(PI/2) on |+> amp[1] = i/sqrt(2)");
     qc2_destroy_register(r);
 
     // P and P dagger gates
@@ -404,7 +404,7 @@ static void test_new_single_qubit_gates(void) {
     qc2_hadamard(r, 0);
     qc2_phase(r, 0);
     assert_prob(r, 0, 1, QC2_0_5, "P on |+>");
-    assert_amp(r, 1, QC2_I * inv_s2, "P amp[1] on |+>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "P amp[1] on |+>");
     qc2_p_dagger(r, 0);
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 0, QC2_1_0, "P * P_dagger = I");
@@ -414,7 +414,7 @@ static void test_new_single_qubit_gates(void) {
     r = qc2_create_register(1);
     qc2_hadamard(r, 0);
     qc2_p(r, 0);
-    assert_amp(r, 1, QC2_I * inv_s2, "qc2_p wrapper phase on |+>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "qc2_p wrapper phase on |+>");
     qc2_destroy_register(r);
 
     // qc2_p_dagger phase
@@ -422,19 +422,19 @@ static void test_new_single_qubit_gates(void) {
     qc2_hadamard(r, 0);
     qc2_p_dagger(r, 0);
     assert_prob(r, 0, 1, QC2_0_5, "P_dagger on |+>");
-    assert_amp(r, 1, -QC2_I * inv_s2, "P_dagger amp[1] on |+>");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, -inv_s2), "P_dagger amp[1] on |+>");
     qc2_destroy_register(r);
 
     // U2(pi/2, pi) on |0> and |1>
     r = qc2_create_register(1);
     qc2_u2(r, 0, QC2_PI_HALF, QC2_PI);
-    assert_amp(r, 0, inv_s2, "U2(pi/2, pi)|0> amp[0]");
-    assert_amp(r, 1, QC2_I * inv_s2, "U2(pi/2, pi)|0> amp[1]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "U2(pi/2, pi)|0> amp[0]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, inv_s2), "U2(pi/2, pi)|0> amp[1]");
     qc2_reset(r);
     qc2_pauli_x(r, 0);
     qc2_u2(r, 0, QC2_PI_HALF, QC2_PI);
-    assert_amp(r, 0, inv_s2, "U2(pi/2, pi)|1> amp[0]");
-    assert_amp(r, 1, -QC2_I * inv_s2, "U2(pi/2, pi)|1> amp[1]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "U2(pi/2, pi)|1> amp[0]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, -inv_s2), "U2(pi/2, pi)|1> amp[1]");
     qc2_destroy_register(r);
 
     // Walsh-Hadamard - verify uniform superposition |++>
@@ -454,8 +454,8 @@ static void test_controlled_gates_new(void) {
     qc2_pauli_x(r, 0); // Control = 1
     qc2_hadamard(r, 1); // Target = |+>
     qc2_cp(r, 0, 1, QC2_PI_HALF);
-    assert_amp(r, 1, inv_s2, "CP(PI/2) on |1+> amp[1]");
-    assert_amp(r, 3, QC2_I * inv_s2, "CP(PI/2) on |1+> amp[3]");
+    assert_amp(r, 1, qc2_cfrom_real(inv_s2), "CP(PI/2) on |1+> amp[1]");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "CP(PI/2) on |1+> amp[3]");
     qc2_reset(r);
     qc2_hadamard(r, 1); // Control = 0, Target = |+>
     qc2_cp(r, 0, 1, QC2_PI);
@@ -478,7 +478,7 @@ static void test_controlled_gates_new(void) {
     qc2_pauli_x(r, 0);
     qc2_hadamard(r, 1);
     qc2_cs(r, 0, 1);
-    assert_amp(r, 3, QC2_I * inv_s2, "CS on |1+> amp[3] = i/sqrt(2)");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "CS on |1+> amp[3] = i/sqrt(2)");
     qc2_cs(r, 0, 1);
     qc2_hadamard(r, 1);
     assert_prob(r, 1, 1, QC2_1_0, "CS^2 = CZ");
@@ -600,11 +600,11 @@ static void test_two_qubit_rotation_gates(void) {
     qc2_rxx(r, 0, 1, QC2_PI);
     assert_prob(r, 0, 1, QC2_1_0, "RXX(PI) on |00> Q0=1");
     assert_prob(r, 1, 1, QC2_1_0, "RXX(PI) on |00> Q1=1");
-    assert_amp(r, 3, -QC2_I, "RXX(PI) on |00> amp[3] = -i");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, -QC2_1_0), "RXX(PI) on |00> amp[3] = -i");
     qc2_reset(r);
     qc2_rxx(r, 0, 1, QC2_PI_HALF);
-    assert_amp(r, 0, inv_s2, "RXX(PI/2) on |00> amp[0]");
-    assert_amp(r, 3, -QC2_I * inv_s2, "RXX(PI/2) on |00> amp[3]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "RXX(PI/2) on |00> amp[0]");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, -inv_s2), "RXX(PI/2) on |00> amp[3]");
     qc2_destroy_register(r);
 
     // RYY(PI)|00> = i|11>, RYY(PI/2)|00> = (|00> + i|11>)/sqrt(2)
@@ -615,8 +615,8 @@ static void test_two_qubit_rotation_gates(void) {
     assert_amp(r, 3, QC2_I, "RYY(PI) on |00> amp[3] = i");
     qc2_reset(r);
     qc2_ryy(r, 0, 1, QC2_PI_HALF);
-    assert_amp(r, 0, inv_s2, "RYY(PI/2) on |00> amp[0]");
-    assert_amp(r, 3, QC2_I * inv_s2, "RYY(PI/2) on |00> amp[3]");
+    assert_amp(r, 0, qc2_cfrom_real(inv_s2), "RYY(PI/2) on |00> amp[0]");
+    assert_amp(r, 3, qc2_cmplx(QC2_0_0, inv_s2), "RYY(PI/2) on |00> amp[3]");
     qc2_destroy_register(r);
 
     // RZZ(PI/2)|++> verifies relative phases across all 4 amplitudes
@@ -624,8 +624,8 @@ static void test_two_qubit_rotation_gates(void) {
     qc2_hadamard(r, 0);
     qc2_hadamard(r, 1);
     qc2_rzz(r, 0, 1, QC2_PI_HALF);
-    qc2_complex em = QC2_CEXP(-QC2_I * QC2_PI_QUARTER) * QC2_0_5;
-    qc2_complex ep = QC2_CEXP(QC2_I * QC2_PI_QUARTER) * QC2_0_5;
+    qc2_complex em = qc2_cscale(QC2_CEXP(qc2_cmplx(QC2_0_0, -QC2_PI_QUARTER)), QC2_0_5);
+    qc2_complex ep = qc2_cscale(QC2_CEXP(qc2_cmplx(QC2_0_0, QC2_PI_QUARTER)), QC2_0_5);
     assert_amp(r, 0, em, "RZZ(PI/2) on |++> amp[0]");
     assert_amp(r, 1, ep, "RZZ(PI/2) on |++> amp[1]");
     assert_amp(r, 2, ep, "RZZ(PI/2) on |++> amp[2]");
@@ -645,8 +645,8 @@ static void test_two_qubit_rotation_gates(void) {
     qc2_ecr(r, 0, 1);
     assert_prob(r, 0, 1, QC2_1_0, "ECR(0,1) on |01> flips Q0 completely to 1");
     assert_prob(r, 1, 1, QC2_0_5, "ECR(0,1) on |01> superposes Q1");
-    assert_amp(r, 1, -QC2_I * inv_s2, "ECR(0,1) on |01> amp[1]");
-    assert_amp(r, 3, inv_s2, "ECR(0,1) on |01> amp[3]");
+    assert_amp(r, 1, qc2_cmplx(QC2_0_0, -inv_s2), "ECR(0,1) on |01> amp[1]");
+    assert_amp(r, 3, qc2_cfrom_real(inv_s2), "ECR(0,1) on |01> amp[3]");
     qc2_destroy_register(r);
 
     r = qc2_create_register(2);
@@ -741,8 +741,8 @@ static void test_three_qubit_gates_new(void) {
     qc2_pauli_x(r, 0);
     qc2_pauli_x(r, 1);
     qc2_cch(r, 0, 1, 2);
-    assert_amp(r, 3, inv_s2, "CCH on |110> amp[3]");
-    assert_amp(r, 7, inv_s2, "CCH on |110> amp[7]");
+    assert_amp(r, 3, qc2_cfrom_real(inv_s2), "CCH on |110> amp[3]");
+    assert_amp(r, 7, qc2_cfrom_real(inv_s2), "CCH on |110> amp[7]");
     qc2_hadamard(r, 2);
     assert_prob(r, 2, 0, QC2_1_0, "CCH on |110> maps 0 to + and then H maps to 0");
     qc2_reset(r);
@@ -758,28 +758,28 @@ static void test_utilities_new(void) {
 
     // qc2_normalize
     Qc2Register *r = qc2_create_register(1);
-    r->amplitudes[0] = QC2_2_0;
+    r->amplitudes[0] = qc2_cfrom_real(QC2_2_0);
     assert_true(qc2_normalize(r) == 1, "Normalize returns 1 for norm 2");
     assert_prob(r, 0, 0, QC2_1_0, "Normalize");
     qc2_destroy_register(r);
 
     // qc2_normalize near-unit drift
     r = qc2_create_register(1);
-    r->amplitudes[0] = (qc2_float)0.995;
+    r->amplitudes[0] = qc2_cfrom_real((qc2_float)0.995);
     assert_true(qc2_normalize(r) == 1, "Normalize near-unit drift succeeds");
-    assert_amp(r, 0, QC2_1_0, "Normalize near-unit drift sets amp=1");
+    assert_amp(r, 0, qc2_cfrom_real(QC2_1_0), "Normalize near-unit drift sets amp=1");
     qc2_destroy_register(r);
 
     // qc2_normalize small norm
     r = qc2_create_register(1);
-    r->amplitudes[0] = (qc2_float)0.05;
+    r->amplitudes[0] = qc2_cfrom_real((qc2_float)0.05);
     assert_true(qc2_normalize(r) == 1, "Normalize small norm succeeds");
-    assert_amp(r, 0, QC2_1_0, "Normalize small norm sets amp=1");
+    assert_amp(r, 0, qc2_cfrom_real(QC2_1_0), "Normalize small norm sets amp=1");
     qc2_destroy_register(r);
 
     // qc2_normalize zero vector
     r = qc2_create_register(1);
-    r->amplitudes[0] = QC2_0_0;
+    r->amplitudes[0] = qc2_cfrom_real(QC2_0_0);
     assert_true(qc2_normalize(r) == 0, "Normalize zero vector returns 0");
     qc2_destroy_register(r);
 
@@ -797,7 +797,7 @@ static void test_utilities_new(void) {
     qc2_hadamard(r, 0);
     assert_prob(r, 0, 0, QC2_1_0, "Copy original mutated to |0>");
     assert_prob(r_copy, 0, 1, QC2_0_5, "Copy preserves |+>");
-    assert_amp(r_copy, 1, inv_s2, "Copy preserves amp[1]");
+    assert_amp(r_copy, 1, qc2_cfrom_real(inv_s2), "Copy preserves amp[1]");
     qc2_destroy_register(r);
     qc2_destroy_register(r_copy);
 
@@ -936,7 +936,7 @@ static void test_lifecycle_and_aliases(void) {
     r = qc2_create_register(3);
     qc2_walsh(r);
     qc2_reset(r);
-    assert_amp(r, 0, QC2_1_0, "qc2_reset restores amp[0] = 1");
+    assert_amp(r, 0, qc2_cfrom_real(QC2_1_0), "qc2_reset restores amp[0] = 1");
     assert_prob(r, 0, 0, QC2_1_0, "qc2_reset restores Q0=0");
     assert_prob(r, 1, 0, QC2_1_0, "qc2_reset restores Q1=0");
     assert_prob(r, 2, 0, QC2_1_0, "qc2_reset restores Q2=0");
@@ -1038,7 +1038,7 @@ static void test_edge_cases_and_safety(void) {
 
     // Zero-norm register probabilities and measurement
     r = qc2_create_register(1);
-    r->amplitudes[0] = QC2_0_0;
+    r->amplitudes[0] = qc2_cfrom_real(QC2_0_0);
     assert_true(qc2_get_prob_zero(r, 0) == QC2_0_0, "qc2_get_prob_zero(zero-norm) == 0");
     assert_true(qc2_get_prob_one(r, 0) == QC2_0_0, "qc2_get_prob_one(zero-norm) == 0");
     assert_true(qc2_measure(r, 0) == -1, "qc2_measure(zero-norm) == -1");
@@ -1046,12 +1046,12 @@ static void test_edge_cases_and_safety(void) {
 
     // Unnormalized state measurement collapses and normalizes cleanly to unit norm
     r = qc2_create_register(1);
-    r->amplitudes[0] = QC2_2_0;
-    r->amplitudes[1] = QC2_2_0;
+    r->amplitudes[0] = qc2_cfrom_real(QC2_2_0);
+    r->amplitudes[1] = qc2_cfrom_real(QC2_2_0);
     int m = qc2_measure(r, 0);
     assert_true(m == 0 || m == 1, "qc2_measure(unnormalized) returns 0 or 1");
-    assert_amp(r, (size_t)m, QC2_1_0, "qc2_measure(unnormalized) normalizes surviving amp to 1.0");
-    assert_amp(r, (size_t)(1 - m), QC2_0_0, "qc2_measure(unnormalized) zeroes orthogonal amp");
+    assert_amp(r, (size_t)m, qc2_cfrom_real(QC2_1_0), "qc2_measure(unnormalized) normalizes surviving amp to 1.0");
+    assert_amp(r, (size_t)(1 - m), qc2_cfrom_real(QC2_0_0), "qc2_measure(unnormalized) zeroes orthogonal amp");
     qc2_destroy_register(r);
 }
 

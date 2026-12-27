@@ -42,6 +42,7 @@ ALIGNED_MEMORY ?= 1
 USE_TRIG_TABLES ?= 0
 U3_TEST_STEP_DEG ?= 10
 DEBUG ?= 0
+PORTABLE ?= 0
 SANITIZE ?= 0
 TSAN ?= 0
 
@@ -96,9 +97,10 @@ ifeq ($(DEBUG),1)
     CFLAGS += -O0 -g -DQC2_DEBUG
 else
     # Release Mode: Max optimizations
-    # -native: optimizes for local machine architecture
-    # -flto: Link Time Optimization
-    CFLAGS += -O3 -march=native -flto
+    CFLAGS += -O3 -flto
+    ifneq ($(PORTABLE),1)
+        CFLAGS += -march=native
+    endif
 endif
 
 # Sanitizers (ASan + UBSan)
@@ -194,9 +196,15 @@ tests/bin/qft_test: tests/qft_test.c $(LIB_STATIC)
 	@$(MKDIR) tests/bin
 	$(CC) $(CFLAGS) tests/qft_test.c -L. -l$(LIB_NAME) -o tests/bin/qft_test $(LDFLAGS)
 
+ifeq ($(OS),Windows_NT)
+    THREAD_FLAGS =
+else
+    THREAD_FLAGS = -pthread
+endif
+
 tests/bin/thread_safety: tests/thread_safety.c $(LIB_STATIC)
 	@$(MKDIR) tests/bin
-	$(CC) $(CFLAGS) -pthread tests/thread_safety.c -L. -l$(LIB_NAME) -o tests/bin/thread_safety $(LDFLAGS) -pthread
+	$(CC) $(CFLAGS) $(THREAD_FLAGS) tests/thread_safety.c -L. -l$(LIB_NAME) -o tests/bin/thread_safety $(LDFLAGS) $(THREAD_FLAGS)
 
 test: tests/bin/test_suite tests/bin/bell_state tests/bin/ghz_state tests/bin/bv_algorithm tests/bin/dj_algorithm tests/bin/qft_test tests/bin/thread_safety tests/bin/qml_real
 	@$(ECHO) "***************** ./tests/bin/test_suite *****************"

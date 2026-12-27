@@ -82,9 +82,9 @@ The build system enables aggressive optimizations:
 
 ## Platform and Build
 
-**Platform:** Linux (Debian/Ubuntu optimized).
+**Platform:** **64-bit only** (enforced at compile time via `_Static_assert`/`static_assert`). Supports Linux (Ubuntu/Debian), Windows (MSVC via CMake, MSYS2 MinGW64/CLANG64), and BSD (FreeBSD/NetBSD/OpenBSD).
 
-**Build System:** `Makefile` driven.
+**Build Systems:** `Makefile` (GNU Make) and `CMakeLists.txt` (CMake/Ninja/MSVC).
 
 ```bash
 # Standard Test Run
@@ -108,6 +108,7 @@ You can pass these variables to `make` to configure the build (e.g., `make test 
 | `ALIGNED_MEMORY` | `1` | Enable aligned memory allocation (`1` or `0`). |
 | `USE_TRIG_TABLES` | `0` | Use linearly interpolated lookup tables for trigonometry (`1` or `0`). |
 | `DEBUG` | `0` | Enable debug symbols and disable optimizations (`1` or `0`). |
+| `PORTABLE` | `0` | Omit `-march=native` in release builds for portable/VM binaries (`1` or `0`). |
 | `SANITIZE` | `0` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`1` or `0`). |
 | `TSAN` | `0` | Enable ThreadSanitizer (`1` or `0`; mutually exclusive with `SANITIZE=1`). `make sanitize-tsan` runs with `OPENMP=0` to avoid false positives from uninstrumented system OpenMP runtimes. |
 | `U3_TEST_STEP_DEG` | `10` | Step size (degrees) for U3 sweep test. |
@@ -150,7 +151,7 @@ The project uses **Doxygen** to generate API documentation.
 
 ### Implementation Patterns
 
-- **Standard**: Built with strict ISO C11 (`-std=c11`), C++17 header compatible (`extern "C"` + `std::complex<T>`), and checked with `cppcheck --std=c11`.
+- **Standard**: Built with strict ISO C11 (`-std=c11`), 64-bit only, C++17 header compatible (`extern "C"` + `std::complex<T>`), MSVC C compatible (`_Fcomplex`/`_Dcomplex`/`_Lcomplex` via `qc2_c*` inline helpers), and checked with `cppcheck --std=c11`.
 - **ABI Protection**: `Makefile` generates `qc2_config.h` (gitignored); `qc2.h` auto-includes it when present to apply matching defaults and reject mismatched `QC2_USE_*` flags at compile time.
 - **Namespace**: All public functions use `qc2_*`, public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
 - **Bit-insertion**: Used in `apply_1q_gate()` and `apply_controlled_gate()` for O(N/2) parallelism

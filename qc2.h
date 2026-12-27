@@ -9,15 +9,17 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+static_assert(sizeof(void *) >= 8 && sizeof(size_t) >= 8, "QC2 only supports 64-bit platforms.");
 #else
 #include <complex.h>
 #include <math.h>
 #include <stddef.h>
+_Static_assert(sizeof(void *) >= 8 && sizeof(size_t) >= 8, "QC2 only supports 64-bit platforms.");
 #endif
 
 #if defined(__has_include)
-    #if __has_include("qc2_config.h")
-        #include "qc2_config.h"
+    #if __has_include(<qc2_config.h>)
+        #include <qc2_config.h>
     #endif
 #endif
 
@@ -93,6 +95,8 @@
     typedef float qc2_float;
     #if defined(__cplusplus)
         typedef std::complex<float> qc2_complex;
+    #elif defined(_MSC_VER)
+        typedef _Fcomplex qc2_complex;
     #else
         typedef float _Complex qc2_complex;
     #endif
@@ -132,6 +136,10 @@
         #define QC2_CEXP cexpf
         #define QC2_I _Complex_I
     #endif
+    #if defined(_MSC_VER) && !defined(__cplusplus)
+        #undef QC2_I
+        #define QC2_I _FCbuild(0.0f, 1.0f)
+    #endif
     #define QC2_PI 3.14159265358979323846f
     #define QC2_E 2.71828182845904523536f
     #define QC2_FMT "f"
@@ -140,6 +148,8 @@
     typedef double qc2_float;
     #if defined(__cplusplus)
         typedef std::complex<double> qc2_complex;
+    #elif defined(_MSC_VER)
+        typedef _Dcomplex qc2_complex;
     #else
         typedef double _Complex qc2_complex;
     #endif
@@ -183,6 +193,10 @@
         #define QC2_CEXP cexp
         #define QC2_I _Complex_I
     #endif
+    #if defined(_MSC_VER) && !defined(__cplusplus)
+        #undef QC2_I
+        #define QC2_I _Cbuild(0.0, 1.0)
+    #endif
     #define QC2_PI 3.14159265358979323846
     #define QC2_E 2.71828182845904523536
     #define QC2_FMT "lf"
@@ -191,6 +205,8 @@
     typedef long double qc2_float;
     #if defined(__cplusplus)
         typedef std::complex<long double> qc2_complex;
+    #elif defined(_MSC_VER)
+        typedef _Lcomplex qc2_complex;
     #else
         typedef long double _Complex qc2_complex;
     #endif
@@ -234,6 +250,10 @@
         #define QC2_CEXP cexpl
         #define QC2_I _Complex_I
     #endif
+    #if defined(_MSC_VER) && !defined(__cplusplus)
+        #undef QC2_I
+        #define QC2_I _LCbuild(0.0L, 1.0L)
+    #endif
     #define QC2_PI 3.14159265358979323846264338327950288419716939937510L
     #define QC2_E 2.71828182845904523536028747135266249775724709369995L
     #define QC2_FMT "Lf"
@@ -245,6 +265,73 @@
 #define QC2_PI_HALF (QC2_PI / QC2_2_0)
 #define QC2_PI_QUARTER (QC2_PI / QC2_4_0)
 #define QC2_PI_DOUBLE (QC2_PI * QC2_2_0)
+
+// Portable complex arithmetic helpers (C11, MSVC C _Complex structs, and C++17 std::complex)
+static inline qc2_complex qc2_cmplx(qc2_float re, qc2_float im) {
+#if defined(__cplusplus)
+    return qc2_complex(re, im);
+#elif defined(_MSC_VER)
+    #if defined(QC2_USE_FLOAT)
+        return _FCbuild(re, im);
+    #elif defined(QC2_USE_DOUBLE)
+        return _Cbuild(re, im);
+    #else
+        return _LCbuild(re, im);
+    #endif
+#else
+    return (qc2_complex)(re + im * _Complex_I);
+#endif
+}
+
+static inline qc2_complex qc2_cfrom_real(qc2_float re) {
+    return qc2_cmplx(re, QC2_0_0);
+}
+
+static inline qc2_complex qc2_cadd(qc2_complex a, qc2_complex b) {
+#if defined(_MSC_VER) && !defined(__cplusplus)
+    return qc2_cmplx(QC2_CREAL(a) + QC2_CREAL(b), QC2_CIMAG(a) + QC2_CIMAG(b));
+#else
+    return a + b;
+#endif
+}
+
+static inline qc2_complex qc2_csub(qc2_complex a, qc2_complex b) {
+#if defined(_MSC_VER) && !defined(__cplusplus)
+    return qc2_cmplx(QC2_CREAL(a) - QC2_CREAL(b), QC2_CIMAG(a) - QC2_CIMAG(b));
+#else
+    return a - b;
+#endif
+}
+
+static inline qc2_complex qc2_cneg(qc2_complex a) {
+#if defined(_MSC_VER) && !defined(__cplusplus)
+    return qc2_cmplx(-QC2_CREAL(a), -QC2_CIMAG(a));
+#else
+    return -a;
+#endif
+}
+
+static inline qc2_complex qc2_cmul(qc2_complex a, qc2_complex b) {
+#if defined(_MSC_VER) && !defined(__cplusplus)
+    qc2_float ar = QC2_CREAL(a), ai = QC2_CIMAG(a);
+    qc2_float br = QC2_CREAL(b), bi = QC2_CIMAG(b);
+    return qc2_cmplx(ar * br - ai * bi, ar * bi + ai * br);
+#else
+    return a * b;
+#endif
+}
+
+static inline qc2_complex qc2_cscale(qc2_complex a, qc2_float s) {
+#if defined(_MSC_VER) && !defined(__cplusplus)
+    return qc2_cmplx(QC2_CREAL(a) * s, QC2_CIMAG(a) * s);
+#else
+    return a * s;
+#endif
+}
+
+static inline qc2_complex qc2_cconj(qc2_complex a) {
+    return qc2_cmplx(QC2_CREAL(a), -QC2_CIMAG(a));
+}
 
 /**
  * @brief Represents the state of a quantum system with N qubits.

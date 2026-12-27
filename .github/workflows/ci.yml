@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  build-and-test:
-    name: Build & Test (${{ matrix.compiler }}, ${{ matrix.precision }})
+  linux-ubuntu:
+    name: Linux Ubuntu x64 (${{ matrix.compiler }}, ${{ matrix.precision }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -23,8 +23,43 @@ jobs:
       - name: Verify C++17 compatibility
         run: make test-cpp COMPILER=${{ matrix.compiler }} PRECISION=${{ matrix.precision }}
 
+  linux-ubuntu-cmake:
+    name: Linux Ubuntu x64 CMake (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc clang llvm cmake ninja-build libomp-dev
+      - name: Configure, build, and test
+        env:
+          CC: ${{ matrix.compiler }}
+          CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQC2_U3_TEST_STEP_DEG=45
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  linux-debian:
+    name: Linux Debian x64 (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: apt-get update && apt-get install -y gcc g++ clang llvm make libomp-dev python3
+      - name: Build and run test suite
+        run: make test test-cpp COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
+
   flag-matrix:
-    name: Flag Matrix (trig tables, OpenMP=0, aligned=0)
+    name: Linux x64 Flag Matrix
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,9 +69,11 @@ jobs:
         run: make clean test OPENMP=0 U3_TEST_STEP_DEG=45
       - name: Test with ALIGNED_MEMORY=0
         run: make clean test ALIGNED_MEMORY=0 U3_TEST_STEP_DEG=45
+      - name: Test with PORTABLE=1
+        run: make clean test PORTABLE=1 U3_TEST_STEP_DEG=45
 
   sanitizers:
-    name: Sanitizers (${{ matrix.compiler }})
+    name: Linux x64 Sanitizers (${{ matrix.compiler }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -50,7 +87,7 @@ jobs:
         run: make sanitize COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
 
   opencl-pocl:
-    name: OpenCL Runtime (PoCL, ${{ matrix.precision }})
+    name: Linux x64 OpenCL PoCL (${{ matrix.precision }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,6 +101,85 @@ jobs:
         run: clinfo -l
       - name: Build and run tests with OpenCL
         run: make test OPENCL=1 PRECISION=${{ matrix.precision }} U3_TEST_STEP_DEG=45
+
+  windows-msvc:
+    name: Windows x64 MSVC (${{ matrix.precision }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [DOUBLE, FLOAT, LONG_DOUBLE]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure, build, and test with MSVC
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQC2_PRECISION=${{ matrix.precision }} -DQC2_U3_TEST_STEP_DEG=45
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  windows-msys2:
+    name: Windows x64 MSYS2 (${{ matrix.msystem }}, ${{ matrix.compiler }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - msystem: MINGW64
+            compiler: gcc
+            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-openmp make
+          - msystem: CLANG64
+            compiler: clang
+            packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-openmp make
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: ${{ matrix.packages }}
+      - name: Build and run test suite
+        shell: msys2 {0}
+        run: make test test-cpp COMPILER=${{ matrix.compiler }} U3_TEST_STEP_DEG=45
+
+  bsd-freebsd:
+    name: FreeBSD x64 (clang & gcc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          prepare: pkg install -y gmake gcc
+          run: |
+            gmake test test-cpp COMPILER=clang PORTABLE=1 U3_TEST_STEP_DEG=45
+            gmake clean test test-cpp COMPILER=gcc PORTABLE=1 U3_TEST_STEP_DEG=45
+
+  bsd-netbsd:
+    name: NetBSD x64 (gcc & clang)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          prepare: pkgin -y install gmake clang
+          run: |
+            gmake test test-cpp COMPILER=gcc PORTABLE=1 U3_TEST_STEP_DEG=45
+            gmake clean test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
+
+  bsd-openbsd:
+    name: OpenBSD x64 (clang & gcc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          prepare: pkg_add gmake gcc
+          run: |
+            gmake test test-cpp COMPILER=clang PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
+            gmake clean test test-cpp COMPILER=egcc CXX=eg++ PORTABLE=1 OPENMP=0 U3_TEST_STEP_DEG=45
 
   static-analysis-and-docs:
     name: Static Analysis, Namespace & Doxygen

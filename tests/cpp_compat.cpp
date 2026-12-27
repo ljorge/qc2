@@ -51,10 +51,12 @@ int main() {
         }
     }
 
-    // Verify complex arithmetic macros work with std::complex
-    qc2_complex phase = QC2_CEXP(QC2_I * QC2_PI_HALF);
-    if (QC2_ABS(QC2_CABS(phase) - QC2_1_0) > QC2_TEST_TOLERANCE) {
-        std::fprintf(stderr, "[FAIL] QC2_CEXP / QC2_CABS mismatch in C++.\n");
+    // Verify complex arithmetic macros and portable helpers work with std::complex
+    qc2_complex phase = QC2_CEXP(qc2_cscale(QC2_I, QC2_PI_HALF));
+    qc2_complex sum = qc2_cadd(phase, qc2_cmplx(QC2_0_0, -QC2_1_0));
+    if (QC2_ABS(QC2_CABS(phase) - QC2_1_0) > QC2_TEST_TOLERANCE ||
+        QC2_ABS(QC2_CABS(sum)) > QC2_TEST_TOLERANCE) {
+        std::fprintf(stderr, "[FAIL] QC2_CEXP / QC2_CABS / qc2_c* mismatch in C++.\n");
         ok = 0;
     }
 

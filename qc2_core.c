@@ -5,7 +5,7 @@
 #include "qc2_internal.h"
 #include <float.h>
 
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__) && !defined(_MSC_VER)
 #include <stdatomic.h>
 static atomic_flag qc2_init_lock = ATOMIC_FLAG_INIT;
 static void qc2_lock(void) {
@@ -14,18 +14,33 @@ static void qc2_lock(void) {
 static void qc2_unlock(void) {
     atomic_flag_clear_explicit(&qc2_init_lock, memory_order_release);
 }
+#elif defined(_MSC_VER)
+#include <intrin.h>
+static volatile long qc2_init_lock = 0;
+static void qc2_lock(void) {
+    while (_InterlockedExchange(&qc2_init_lock, 1) != 0) {}
+}
+static void qc2_unlock(void) {
+    _InterlockedExchange(&qc2_init_lock, 0);
+}
 #else
 static void qc2_lock(void) {}
 static void qc2_unlock(void) {}
 #endif
 static int qc2_initialized = 0;
 
+#if defined(_MSC_VER)
+#define QC2_THREAD_LOCAL __declspec(thread)
+#else
+#define QC2_THREAD_LOCAL _Thread_local
+#endif
+
 // Type used for random number generation
 typedef uint64_t qc2_rng_u64;
 
 // -- Randomness --
-static _Thread_local qc2_rng_u64 qc2_rng_state = 88172645463325252ULL; // Default non-zero seed (Thread Local)
-static _Thread_local int qc2_rng_seeded = 0;
+static QC2_THREAD_LOCAL qc2_rng_u64 qc2_rng_state = 88172645463325252ULL; // Default non-zero seed (Thread Local)
+static QC2_THREAD_LOCAL int qc2_rng_seeded = 0;
 
 // Xorshift64 implementation
 static qc2_rng_u64 qc2_xorshift64(void) {
@@ -257,7 +272,7 @@ Qc2Register* qc2_create_register(int n_qubits) {
 
     // Initialize state to |0...0>
     memset(reg->amplitudes, 0, reg->dim * sizeof(qc2_complex));
-    reg->amplitudes[0] = QC2_1_0;
+    reg->amplitudes[0] = qc2_cfrom_real(QC2_1_0);
 
     #if defined(QC2_USE_OPENCL)
     // Initialization of device buffer is complex (fill vs copy).
@@ -292,7 +307,7 @@ void qc2_reset(Qc2Register *reg) {
     if (!reg) return;
 
     memset(reg->amplitudes, 0, reg->dim * sizeof(qc2_complex));
-    reg->amplitudes[0] = QC2_1_0;
+    reg->amplitudes[0] = qc2_cfrom_real(QC2_1_0);
 
     #if defined(QC2_USE_OPENCL)
     qc2_internal_opencl_reset_register(reg);
@@ -421,9 +436,9 @@ int qc2_measure(Qc2Register *reg, int target_qubit) {
     for (size_t i = 0; i < reg->dim; i++) {
         int is_one = (i & bit) != 0;
         if (is_one == result) {
-            reg->amplitudes[i] *= norm_factor;
+            reg->amplitudes[i] = qc2_cscale(reg->amplitudes[i], norm_factor);
         } else {
-            reg->amplitudes[i] = QC2_0_0;
+            reg->amplitudes[i] = qc2_cfrom_real(QC2_0_0);
         }
     }
 
@@ -520,7 +535,7 @@ int qc2_normalize(Qc2Register *reg) {
     #pragma omp parallel for
     #endif
     for (size_t i = 0; i < reg->dim; i++) {
-        reg->amplitudes[i] *= inv_sqrt;
+        reg->amplitudes[i] = qc2_cscale(reg->amplitudes[i], inv_sqrt);
     }
 
     #if defined(QC2_USE_OPENCL)

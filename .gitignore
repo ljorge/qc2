@@ -22,6 +22,10 @@ bell_state
 qc2_config.h
 qc2_config.h.tmp
 
+# CMake build dirs
+build/
+build-*/
+
 # Documentation
 doc/
 html/
