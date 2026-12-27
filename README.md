@@ -183,7 +183,7 @@ To ensure cross-precision compatibility, use the `QC2_*` macros for all mathemat
 | `QC2_SQRT(x)` | Precision-aware square root |
 | `QC2_CEXP(x)` | Complex exponential |
 | `QC2_FMT` | Format string for printf (e.g., `"f"`, `"lf"`, `"Lf"`) |
-| `QC2_TEST_TOLERANCE` | Standard 0.01 tolerance for unit tests |
+| `QC2_TEST_TOLERANCE` | Precision-aware tolerance (`1e-4f`, `1e-10`, `1e-12L`; `1e-8` with trig tables) |
 
 ---
 
@@ -623,8 +623,10 @@ You can pass these variables to `make` to configure the build:
 | `OPENCL`           | `0`      | Enable OpenCL acceleration (`1` or `0`).                      |
 | `OPENCL_VERSION`   | `200`    | OpenCL target version (e.g. `120` for 1.2, `200` for 2.0).    |
 | `ALIGNED_MEMORY`   | `1`      | Enable aligned memory allocation (`1` or `0`).                |
-| `USE_TRIG_TABLES`  | `1`      | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
+| `USE_TRIG_TABLES`  | `0`      | Use linearly interpolated trig lookup tables (`1` or `0`).    |
 | `DEBUG`            | `0`      | Enable debug symbols and disable optimizations (`1` or `0`).  |
+| `SANITIZE`         | `0`      | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`1`/`0`). |
+| `TSAN`             | `0`      | Enable ThreadSanitizer (`1`/`0`; mutually exclusive with `SANITIZE=1`). |
 | `U3_TEST_STEP_DEG` | `10`     | Step size (degrees) for U3 sweep test.                        |
 
 > [!NOTE]
@@ -639,6 +641,21 @@ python3 scripts/preprocess_qml.py
 
 # Standard Test Run
 make test
+
+# Run all sanitizers (ASan+UBSan, then TSan)
+make sanitize
+
+# Run ASan + UBSan only
+make sanitize-asan
+
+# Run ThreadSanitizer only (uses OPENMP=0 to avoid false positives from uninstrumented libgomp/libomp)
+make sanitize-tsan
+
+# Clean build/doc/coverage artifacts (preserves QML datasets)
+make clean
+
+# Full clean including downloaded/generated QML datasets
+make distclean
 
 # High Precision with Custom Step
 make test PRECISION=LONG_DOUBLE U3_TEST_STEP_DEG=1

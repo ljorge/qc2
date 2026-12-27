@@ -66,11 +66,11 @@ All core operations, including register initialization and gate application, are
 
 - Gate application scales linearly with thread count.
 
-### 3. Trigonometric Caching (Optimized)
+### 3. Trigonometric Caching (Opt-In, Linearly Interpolated)
 
-Rotation gates (`RX`, `RY`, `RZ`, `U3`) utilize a pre-computed lookup table (`sin_table`) with high resolution (default 360,000 entries).
+When compiled with `USE_TRIG_TABLES=1` (default `0`, using exact `libm` calls), rotation gates (`RX`, `RY`, `RZ`, `U3`) utilize a pre-computed lookup table (`sin_table`) with high resolution (default 360,000 entries + 1 guard entry) and linear interpolation.
 
-**Memory Optimization:** The library now uses a *single* sine table for all trigonometric functions. `cos(x)` is calculated as `sin(x + \pi/2)` by shifting the index, effectively halving the memory footprint for lookup tables.
+**Memory Optimization:** The library uses a *single* sine table for all trigonometric functions. `cos(x)` is calculated as `sin(x + \pi/2)` by shifting the index, effectively halving the memory footprint for lookup tables.
 
 ### 4. Compiler Optimization
 
@@ -106,8 +106,10 @@ You can pass these variables to `make` to configure the build (e.g., `make test 
 | `OPENCL` | `0` | Enable OpenCL acceleration (`1` or `0`). |
 | `OPENCL_VERSION` | `200` | OpenCL target version (e.g. `120` for 1.2, `200` for 2.0). |
 | `ALIGNED_MEMORY` | `1` | Enable aligned memory allocation (`1` or `0`). |
-| `USE_TRIG_TABLES` | `1` | Use pre-computed lookup tables for trigonometry (`1` or `0`). |
+| `USE_TRIG_TABLES` | `0` | Use linearly interpolated lookup tables for trigonometry (`1` or `0`). |
 | `DEBUG` | `0` | Enable debug symbols and disable optimizations (`1` or `0`). |
+| `SANITIZE` | `0` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`1` or `0`). |
+| `TSAN` | `0` | Enable ThreadSanitizer (`1` or `0`; mutually exclusive with `SANITIZE=1`). `make sanitize-tsan` runs with `OPENMP=0` to avoid false positives from uninstrumented system OpenMP runtimes. |
 | `U3_TEST_STEP_DEG` | `10` | Step size (degrees) for U3 sweep test. |
 
 > [!NOTE]
@@ -122,7 +124,7 @@ Tests are located in `tests/test_suite.c`.
 
 - **Unit Tests:** Verify individual gates (Pauli, Hadamard, Phase, CNOT, etc.) against expected probabilities.
 - **Combinatorial Sweep:** The `U3` gate is tested against millions of parameter combinations ($\theta, \phi, \lambda$) to ensure numerical stability across the Bloch sphere.
-- **Tolerance:** Comparisons use `QC2_TEST_TOLERANCE` (0.01) to account for floating-point drift.
+- **Tolerance:** Comparisons use precision-aware `QC2_TEST_TOLERANCE` (`1e-4f` for `FLOAT`; `1e-10` for `DOUBLE` and `1e-12L` for `LONG_DOUBLE` with `libm`, or `1e-8` with `USE_TRIG_TABLES=1`).
 
 ## Documentation
 

@@ -50,7 +50,7 @@
     #define QC2_2_0 2.0f
     #define QC2_4_0 4.0f
     #define QC2_180_0 180.0f
-    #define QC2_TEST_TOLERANCE 0.01f
+    #define QC2_TEST_TOLERANCE 1e-4f
     #define QC2_EPSILON 1e-6f
     #define QC2_PRINT_THRESHOLD 0.0001f
 
@@ -80,7 +80,11 @@
     #define QC2_2_0 2.0
     #define QC2_4_0 4.0
     #define QC2_180_0 180.0
-    #define QC2_TEST_TOLERANCE 0.01
+    #if defined(QC2_USE_TRIG_TABLES)
+        #define QC2_TEST_TOLERANCE 1e-8
+    #else
+        #define QC2_TEST_TOLERANCE 1e-10
+    #endif
     #define QC2_EPSILON 1e-12
     #define QC2_PRINT_THRESHOLD 0.0001
 
@@ -110,7 +114,11 @@
     #define QC2_2_0 2.0L
     #define QC2_4_0 4.0L
     #define QC2_180_0 180.0L
-    #define QC2_TEST_TOLERANCE 0.01L
+    #if defined(QC2_USE_TRIG_TABLES)
+        #define QC2_TEST_TOLERANCE 1e-8L
+    #else
+        #define QC2_TEST_TOLERANCE 1e-12L
+    #endif
     #define QC2_EPSILON 1e-15L
     #define QC2_PRINT_THRESHOLD 0.0001L
 

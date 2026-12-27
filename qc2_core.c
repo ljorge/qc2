@@ -110,7 +110,7 @@ void qc2_internal_free(void *ptr) {
 static qc2_float *sin_table = NULL;
 
 /**
- * @brief Initializes the pre-computed sine table.
+ * @brief Initializes the pre-computed sine table with guard entry for linear interpolation.
  *
  * Allocated on heap to avoid large BSS capability.
  *
@@ -118,7 +118,7 @@ static qc2_float *sin_table = NULL;
  */
 int qc2_internal_init_trig_tables(void) {
     if (sin_table) return 1;
-    sin_table = qc2_internal_malloc(QC2_TRIG_TABLE_SIZE * sizeof(qc2_float));
+    sin_table = qc2_internal_malloc((QC2_TRIG_TABLE_SIZE + 1) * sizeof(qc2_float));
     if (!sin_table) return 0;
 
     #if defined(QC2_USE_OPENMP)
@@ -128,6 +128,7 @@ int qc2_internal_init_trig_tables(void) {
         qc2_float angle = (qc2_float)i * QC2_PI_DOUBLE / (qc2_float)QC2_TRIG_TABLE_SIZE;
         sin_table[i] = QC2_SIN(angle);
     }
+    sin_table[QC2_TRIG_TABLE_SIZE] = QC2_0_0;
     return 1;
 }
 
@@ -142,39 +143,49 @@ void qc2_internal_cleanup_trig_tables(void) {
 }
 
 /**
- * @brief Fast sine lookup.
+ * @brief Fast sine lookup using linear interpolation.
  *
  * @param theta Angle in radians.
- * @return Sine value from table.
+ * @return Interpolated sine value from table.
  */
 qc2_float qc2_internal_fast_sin(qc2_float theta) {
     if (!sin_table || !isfinite(theta)) return QC2_SIN(theta);
     theta = QC2_FMOD(theta, QC2_PI_DOUBLE);
     if (theta < QC2_0_0) theta += QC2_PI_DOUBLE;
-    int index = (int)(theta * (qc2_float)QC2_TRIG_TABLE_SIZE / QC2_PI_DOUBLE);
-    if (index < 0 || index >= QC2_TRIG_TABLE_SIZE) index = 0;
-    return sin_table[index];
+    qc2_float pos = theta * (qc2_float)QC2_TRIG_TABLE_SIZE / QC2_PI_DOUBLE;
+    int index = (int)pos;
+    if (index < 0 || index >= QC2_TRIG_TABLE_SIZE) {
+        index = 0;
+        pos = QC2_0_0;
+    }
+    qc2_float frac = pos - (qc2_float)index;
+    return sin_table[index] + frac * (sin_table[index + 1] - sin_table[index]);
 }
 
 /**
- * @brief Fast cosine lookup using sine table.
+ * @brief Fast cosine lookup using sine table with linear interpolation.
  *
  * cos(x) = sin(x + PI/2)
  *
  * @param theta Angle in radians.
- * @return Cosine value.
+ * @return Interpolated cosine value.
  */
 qc2_float qc2_internal_fast_cos(qc2_float theta) {
     if (!sin_table || !isfinite(theta)) return QC2_COS(theta);
     theta = QC2_FMOD(theta, QC2_PI_DOUBLE);
     if (theta < QC2_0_0) theta += QC2_PI_DOUBLE;
-    int index = (int)(theta * (qc2_float)QC2_TRIG_TABLE_SIZE / QC2_PI_DOUBLE);
-    if (index < 0 || index >= QC2_TRIG_TABLE_SIZE) index = 0;
+    qc2_float pos = theta * (qc2_float)QC2_TRIG_TABLE_SIZE / QC2_PI_DOUBLE;
+    int index = (int)pos;
+    if (index < 0 || index >= QC2_TRIG_TABLE_SIZE) {
+        index = 0;
+        pos = QC2_0_0;
+    }
+    qc2_float frac = pos - (qc2_float)index;
     // cos(x) = sin(x + pi/2)
     index += QC2_TRIG_TABLE_SIZE / 4;
     // Wrap around
     if (index >= QC2_TRIG_TABLE_SIZE) index -= QC2_TRIG_TABLE_SIZE;
-    return sin_table[index];
+    return sin_table[index] + frac * (sin_table[index + 1] - sin_table[index]);
 }
 #endif
 

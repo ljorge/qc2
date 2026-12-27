@@ -32,9 +32,11 @@ OPENMP ?= 1
 OPENCL ?= 0
 OPENCL_VERSION ?= 200
 ALIGNED_MEMORY ?= 1
-USE_TRIG_TABLES ?= 1
+USE_TRIG_TABLES ?= 0
 U3_TEST_STEP_DEG ?= 10
 DEBUG ?= 0
+SANITIZE ?= 0
+TSAN ?= 0
 
 # Precision flags
 ifeq ($(PRECISION),FLOAT)
@@ -83,6 +85,21 @@ else
     CFLAGS += -O3 -march=native -flto
 endif
 
+# Sanitizers (ASan + UBSan)
+ifeq ($(SANITIZE),1)
+    CFLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer
+    LDFLAGS += -fsanitize=address,undefined
+endif
+
+# ThreadSanitizer (TSan - mutually exclusive with ASan)
+ifeq ($(TSAN),1)
+    ifeq ($(SANITIZE),1)
+        $(error Cannot enable both SANITIZE=1 (ASan/UBSan) and TSAN=1 simultaneously)
+    endif
+    CFLAGS += -fsanitize=thread -fno-omit-frame-pointer
+    LDFLAGS += -fsanitize=thread
+endif
+
 # Object Files
 QC2_OBJS = qc2_core.o qc2_gates.o qc2_opencl.o
 
@@ -91,7 +108,7 @@ LIB_NAME = qc2
 LIB_STATIC = lib$(LIB_NAME).a
 
 # Targets
-.PHONY: all clean test doc
+.PHONY: all clean distclean test benchmark doc serve cppcheck coverage sanitize sanitize-asan sanitize-tsan
 
 all: $(LIB_STATIC)
 
@@ -139,9 +156,11 @@ tests/bin/qft_test: tests/qft_test.c $(LIB_STATIC)
 	@$(MKDIR) tests/bin
 	$(CC) $(CFLAGS) tests/qft_test.c -L. -l$(LIB_NAME) -o tests/bin/qft_test $(LDFLAGS)
 
+tests/bin/thread_safety: tests/thread_safety.c $(LIB_STATIC)
+	@$(MKDIR) tests/bin
+	$(CC) $(CFLAGS) -pthread tests/thread_safety.c -L. -l$(LIB_NAME) -o tests/bin/thread_safety $(LDFLAGS) -pthread
 
-
-test: tests/bin/test_suite tests/bin/bell_state tests/bin/ghz_state tests/bin/bv_algorithm tests/bin/dj_algorithm tests/bin/qft_test tests/bin/qml_real
+test: tests/bin/test_suite tests/bin/bell_state tests/bin/ghz_state tests/bin/bv_algorithm tests/bin/dj_algorithm tests/bin/qft_test tests/bin/thread_safety tests/bin/qml_real
 	@$(ECHO) "***************** ./tests/bin/test_suite *****************"
 	./tests/bin/test_suite
 	@$(ECHO) "***************** ./tests/bin/bell_state *****************"
@@ -154,6 +173,8 @@ test: tests/bin/test_suite tests/bin/bell_state tests/bin/ghz_state tests/bin/bv
 	./tests/bin/dj_algorithm 8
 	@$(ECHO) "***************** ./tests/bin/qft_test (6 Qubits) ********"
 	./tests/bin/qft_test 6
+	@$(ECHO) "***************** ./tests/bin/thread_safety **************"
+	./tests/bin/thread_safety
 	@$(ECHO) "***************** ./tests/bin/qml_real ***********************"
 	./tests/bin/qml_real
 
@@ -176,14 +197,28 @@ serve: doc
 	@$(ECHO) "Serving documentation at http://localhost:8000"
 	$(PYTHON) -m http.server -d doc/html 8000
 
-# Cleanup (including generated data)
+# Cleanup build, doc, coverage, and OpenCL cache artifacts (preserves QML datasets)
 clean:
 	$(RM) *.o *.a tests/bin/*
 	$(RMR) doc html
 	$(RM) *.gcno *.gcda *.gcov coverage.info
 	$(RMR) coverage_report qc2_kernel_cache*.bin
+
+# Full cleanup including downloaded/generated QML datasets
+distclean: clean
 	$(RM) centroids.bin train_samples.bin test_samples.bin curated.tar.gz*
 	$(RMR) temp_dataset
+
+# AddressSanitizer + UndefinedBehaviorSanitizer
+sanitize-asan:
+	$(MAKE) clean test DEBUG=1 SANITIZE=1
+
+# ThreadSanitizer (OPENMP=0 avoids false positives from uninstrumented system libgomp/libomp)
+sanitize-tsan:
+	$(MAKE) clean test DEBUG=1 TSAN=1 OPENMP=0
+
+# Run all sanitizers (ASan+UBSan, then TSan)
+sanitize: sanitize-asan sanitize-tsan
 
 # Code Quality
 cppcheck:
