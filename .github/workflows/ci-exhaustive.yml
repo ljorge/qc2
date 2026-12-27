@@ -1,3 +1,7 @@
+# Complete superset of ci.yml: includes static analysis, linker namespace,
+# Doxygen, shared library, and C++17 checks alongside the 1,340-combination
+# multi-OS matrix. When testing on a temporary branch (not matching main or
+# ci/**), run only this workflow — ci.yml does not need to run alongside it.
 name: CI Exhaustive (All OS & Combinations)
 
 on:
@@ -20,7 +24,43 @@ on:
         type: boolean
 
 jobs:
-  # 4 jobs = 632 combinations (156 + 156 + 160 + 160)
+  static-analysis-shared-and-cpp:
+    name: Static Analysis, Shared Lib, C++17 & Doxygen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y gcc clang llvm make libomp-dev cppcheck doxygen graphviz binutils
+      - name: Build library and verify qc2_ linker namespace
+        run: |
+          make all
+          non_qc2=$(nm -g --defined-only bld/lib/libqc2.a | awk '$2 ~ /^[TDBR]$/ { print $3 }' | grep -v '^qc2_' || true)
+          if [ -n "$non_qc2" ]; then
+            echo "Found non-qc2_ global symbols:"
+            echo "$non_qc2"
+            exit 1
+          fi
+      - name: Run cppcheck (--std=c11)
+        run: make cppcheck
+      - name: Generate Doxygen docs (fail on warnings)
+        run: |
+          mkdir -p bld/doc
+          doxygen Doxyfile 2>&1 | tee bld/doxygen.log
+          if [ -s bld/doxygen.log ]; then
+            echo "Doxygen emitted warnings/errors!"
+            exit 1
+          fi
+      - name: Build static/shared libraries and run C++17 tests
+        run: |
+          for c in gcc clang; do
+            for p in FLOAT DOUBLE LONG_DOUBLE; do
+              echo "=== $c / $p (all shared test-cpp) ==="
+              make clean all shared test-cpp COMPILER="$c" PRECISION="$p" U3_TEST_STEP_DEG=45
+            done
+          done
+
+  # 10 jobs = 632 combinations (156 + 156 + 8x40)
   ubuntu-exhaustive:
     name: Ubuntu x64 (${{ matrix.label }})
     runs-on: ubuntu-latest
@@ -33,24 +73,70 @@ jobs:
             compiler: gcc
             precisions: FLOAT DOUBLE LONG_DOUBLE
             opencl_vals: '0'
+            opencl_versions: '120 200'
             include_sanitize: '1'
             install_opencl: false
           - label: clang CPU + Sanitizers (156)
             compiler: clang
             precisions: FLOAT DOUBLE LONG_DOUBLE
             opencl_vals: '0'
+            opencl_versions: '120 200'
             include_sanitize: '1'
             install_opencl: false
-          - label: gcc OpenCL PoCL (160)
+          - label: gcc OpenCL 1.2 FLOAT (40)
             compiler: gcc
-            precisions: FLOAT DOUBLE
+            precisions: FLOAT
             opencl_vals: '1'
+            opencl_versions: '120'
             include_sanitize: '0'
             install_opencl: true
-          - label: clang OpenCL PoCL (160)
-            compiler: clang
-            precisions: FLOAT DOUBLE
+          - label: gcc OpenCL 2.0 FLOAT (40)
+            compiler: gcc
+            precisions: FLOAT
             opencl_vals: '1'
+            opencl_versions: '200'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: gcc OpenCL 1.2 DOUBLE (40)
+            compiler: gcc
+            precisions: DOUBLE
+            opencl_vals: '1'
+            opencl_versions: '120'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: gcc OpenCL 2.0 DOUBLE (40)
+            compiler: gcc
+            precisions: DOUBLE
+            opencl_vals: '1'
+            opencl_versions: '200'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: clang OpenCL 1.2 FLOAT (40)
+            compiler: clang
+            precisions: FLOAT
+            opencl_vals: '1'
+            opencl_versions: '120'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: clang OpenCL 2.0 FLOAT (40)
+            compiler: clang
+            precisions: FLOAT
+            opencl_vals: '1'
+            opencl_versions: '200'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: clang OpenCL 1.2 DOUBLE (40)
+            compiler: clang
+            precisions: DOUBLE
+            opencl_vals: '1'
+            opencl_versions: '120'
+            include_sanitize: '0'
+            install_opencl: true
+          - label: clang OpenCL 2.0 DOUBLE (40)
+            compiler: clang
+            precisions: DOUBLE
+            opencl_vals: '1'
+            opencl_versions: '200'
             include_sanitize: '0'
             install_opencl: true
     steps:
@@ -75,7 +161,7 @@ jobs:
           PORTABLE_VALS: '0 1'
           LTO_VALS: '0 1'
           OPENCL_VALS: ${{ matrix.opencl_vals }}
-          OPENCL_VERSIONS: '120 200'
+          OPENCL_VERSIONS: ${{ matrix.opencl_versions }}
           INCLUDE_SANITIZE: ${{ matrix.include_sanitize }}
           U3_STEP: ${{ inputs.u3_step || '45' }}
           RUN_CPP: ${{ inputs.run_cpp && '1' || '0' }}

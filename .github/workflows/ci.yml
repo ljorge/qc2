@@ -1,3 +1,5 @@
+# Fast automatic check for main, ci/**, and pull requests.
+# ci-exhaustive.yml is a full superset of this workflow on non-ci/** branches.
 name: CI (Fast Ubuntu)
 
 on:

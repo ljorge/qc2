@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Exhaustive CI workflow**: made `.github/workflows/ci-exhaustive.yml` a full self-contained superset of `ci.yml` by adding `static-analysis-shared-and-cpp` (`nm` linker namespace check, `cppcheck`, strict Doxygen, and `all shared test-cpp` across `gcc`/`clang` × `FLOAT`/`DOUBLE`/`LONG_DOUBLE`), and split the 2 slow Ubuntu OpenCL PoCL shards (160 combinations each) into 8 shards of 40 combinations (`precision × opencl_version`) for faster wall-clock execution.
+
 ## [2.1.0] - 2026-12-27
 
 ### Added
