@@ -7,8 +7,9 @@ qc_test
 test_suite
 bell_state
 
-# Editor artifacts
+# Editor / analysis artifacts
 .vscode/
+.codegraph/
 *.swp
 *~
 

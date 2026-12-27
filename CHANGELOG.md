@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-12-27
+
+### Added
+- **ISO C11 & 64-bit platform enforcement**: strict `-std=c11` compilation and compile-time 64-bit checks across C and C++ headers.
+- **C++17 header compatibility**: `extern "C"`, `std::complex<T>` mapping, and portable `qc2_c*` inline helpers verified by `tests/cpp_compat.cpp`.
+- **ABI guard**: auto-generated `bld/qc2_config.h` validating precision, OpenCL, and build flags against the compiled library.
+- **OpenCL 2-qubit/3-qubit & GPU reduction kernels**: arbitrary 4×4 2-qubit unitary, Toffoli, Fredkin, and CCZ kernels, plus GPU work-group reductions for `qc2_get_prob_zero()`, `qc2_get_prob_one()`, and `qc2_fidelity()` with versioned binary kernel cache (`QC2_CACHE_VERSION = 2`).
+- **Explicit host sync API**: added `qc2_sync_host(Qc2Register *reg)` to synchronize dirty OpenCL device buffers before direct host reads of `reg->amplitudes`.
+- **Shared library & packaging**: `libqc2.so` (SONAME `libqc2.so.2`), `make install`/`uninstall`, `pkg-config` (`qc2.pc`), CMake exports (`qc2::qc2`, `qc2::qc2_shared`), and Windows MSVC DLL support (`QC2_API` export/import generating `qc2.dll` + `bell_state_shared` test).
+- **Sanitizers & quality checks**: `make sanitize`, `make sanitize-asan`, `make sanitize-tsan`, `cppcheck --std=c11`, linker namespace verification, and zero-warning Doxygen documentation.
+- **Multi-OS CI/CD**:
+  - Fast default workflow (`.github/workflows/ci.yml`): Ubuntu x64, 12 parallel jobs (`timeout-minutes: 5`).
+  - Manual exhaustive workflow (`.github/workflows/ci-exhaustive.yml`): 20 sharded jobs covering 1,340 build/flag combinations across Ubuntu, Windows MSVC, Windows MSYS2, FreeBSD, NetBSD, and OpenBSD.
+  - Upgraded GitHub Actions checkout to `actions/checkout@v7` (Node 24).
+
+### Changed
+- **Repository layout**: organized into `inc/`, `src/`, `bld/`, `tests/`, and `scripts/` (including `scripts/full_compile.sh`).
+- **Full namespace**: prefixed all public functions with `qc2_`, types with `Qc2*`/`qc2_*`, macros with `QC2_*`, and non-static internal helpers with `qc2_internal_*`.
+- **Test linking**: Makefile test binaries link directly against `bld/lib/libqc2.a` so `make all shared test` runs cleanly without `LD_LIBRARY_PATH`.
+- **MSVC OpenMP compatibility**: canonical pre-declared OpenMP loop variables for MSVC `/openmp:llvm` in C11 mode.
+
+### Fixed
+- Hardened core, gate, OpenCL backend, and edge-case handling (NaN/Inf rejection, partition validation in `qc2_partial_trace()`, zero-norm/unnormalized measurement handling, and `thread_safety` fixes).
+- Eliminated all `cppcheck` style warnings by making file-local helpers `static` in `src/qc2_core.c` and covering `qc2_cconj()` in tests.
+- Fixed Doxygen warnings and scoped `Doxyfile` strictly to `inc/` and `src/`.
+- Fixed BSD portability issues (`llvm-ar`/`gcc-ar`/`ar` auto-detection, `LTO=0` toggle for FreeBSD/NetBSD GCC and NetBSD Clang, OpenBSD `g++` dependency, MSYS2 OpenMP packages).

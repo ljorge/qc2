@@ -142,20 +142,22 @@ The project uses **Doxygen** to generate API documentation.
 
 | File | Purpose |
 |------|---------|
-| `inc/qc2.h` | Public API declarations (C11 & C++17 compatible), type definitions, constants, ABI checks |
+| `inc/qc2.h` | Public API declarations (`QC2_API`, C11 & C++17 compatible), type definitions, constants, ABI checks |
 | `bld/qc2_config.h` | Auto-generated build configuration header (gitignored) enforcing ABI match |
 | `inc/qc2_internal.h` | Internal function declarations, OpenCL interfaces |
 | `qc2.pc.in` | `pkg-config` template generating `bld/qc2.pc` for `make install` / CMake install |
+| `scripts/full_compile.sh` | Convenience script running clean build, `cppcheck`, coverage, and Doxygen |
 | `tests/data/` | QML binary datasets (`train_samples.bin`, `test_samples.bin`) |
-| `src/qc2_core.c` | Register management, initialization, measurement, utilities |
+| `src/qc2_core.c` | Register management, initialization, measurement, `qc2_sync_host()`, utilities |
 | `src/qc2_gates.c` | Gate implementations (single, multi-qubit) |
-| `src/qc2_opencl.c` | OpenCL kernels and GPU acceleration |
+| `src/qc2_opencl.c` | OpenCL gate & GPU reduction kernels (`reduce_prob_bit`, `reduce_fidelity_dot`) |
 
 ### Implementation Patterns
 
 - **Standard**: Built with strict ISO C11 (`-std=c11`), 64-bit only, C++17 header compatible (`extern "C"` + `std::complex<T>`), MSVC C compatible (`_Fcomplex`/`_Dcomplex`/`_Lcomplex` via `qc2_c*` inline helpers), and checked with `cppcheck --std=c11`.
 - **ABI Protection**: `Makefile` generates `qc2_config.h` (gitignored); `qc2.h` auto-includes it when present to apply matching defaults and reject mismatched `QC2_USE_*` flags at compile time.
-- **Namespace**: All public functions use `qc2_*`, public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
+- **Namespace & Symbol Visibility**: All public functions use `QC2_API` + `qc2_*` (`__declspec(dllexport)`/`dllimport` on Windows, default visibility on GCC/Clang), public types use `Qc2Register` / `qc2_float` / `qc2_complex`, public macros use `QC2_*`, and non-static internal helpers use `qc2_internal_*`.
+- **OpenCL Host Sync**: `qc2_get_prob_zero()`, `qc2_get_prob_one()`, and `qc2_fidelity()` run work-group reductions directly on the GPU when `device_dirty` is set. Always call `qc2_sync_host(reg)` before reading `reg->amplitudes` directly on host.
 - **Bit-insertion**: Used in `apply_1q_gate()` and `apply_controlled_gate()` for O(N/2) parallelism
 - **OpenMP**: `#pragma omp parallel for` on all loops over state vector
 - **Memory**: 64-byte aligned using ISO C11 `aligned_alloc` (or `_aligned_malloc` on Windows)

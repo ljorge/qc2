@@ -35,6 +35,7 @@ int main(void) {
             break;
         }
 
+        qc2_sync_host(reg);
         if (QC2_ABS(QC2_CREAL(reg->amplitudes[0]) - inv_s2) > QC2_TEST_TOLERANCE ||
             QC2_ABS(QC2_CREAL(reg->amplitudes[3]) - inv_s2) > QC2_TEST_TOLERANCE ||
             QC2_CABS(reg->amplitudes[1]) > QC2_TEST_TOLERANCE ||

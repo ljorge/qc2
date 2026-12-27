@@ -28,6 +28,7 @@ static void qc2_cl_lock(void) {}
 static void qc2_cl_unlock(void) {}
 #endif
 // -- OpenCL Globals --
+static cl_device_id cl_device = NULL;
 static cl_context cl_ctx = NULL;
 static cl_command_queue cl_queue = NULL;
 static cl_program cl_prog = NULL;
@@ -37,6 +38,75 @@ static cl_kernel k_apply_toffoli_gate = NULL;
 static cl_kernel k_apply_fredkin_gate = NULL;
 static cl_kernel k_apply_ccz_gate = NULL;
 static cl_kernel k_apply_2q_unitary = NULL;
+static cl_kernel k_reduce_prob_bit = NULL;
+static cl_kernel k_reduce_fidelity_dot = NULL;
+static size_t k_prob_wg_size = 64;
+static size_t k_fid_wg_size = 64;
+
+static const char *CL_KERNEL_SOURCE_7 =
+"__kernel void reduce_prob_bit(__global const qcomplex *state, \n"
+"                              ulong dim, \n"
+"                              uint target_qubit, \n"
+"                              uint bit_val, \n"
+"                              __global qreal *partial_sums, \n"
+"                              __local qreal *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    ulong bit = (ulong)1 << target_qubit; \n"
+"    qreal sum = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        uint is_one = ((i & bit) != 0) ? 1u : 0u; \n"
+"        if (is_one == bit_val) { \n"
+"            qcomplex a = state[i]; \n"
+"            sum += a.x * a.x + a.y * a.y; \n"
+"        } \n"
+"    } \n"
+"    scratch[lid] = sum; \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid] += scratch[lid + offset]; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n"
+"__kernel void reduce_fidelity_dot(__global const qcomplex *s1, \n"
+"                                  __global const qcomplex *s2, \n"
+"                                  ulong dim, \n"
+"                                  __global qcomplex *partial_sums, \n"
+"                                  __local qcomplex *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    qreal sum_re = (qreal)0; \n"
+"    qreal sum_im = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        qcomplex a = s1[i]; \n"
+"        qcomplex b = s2[i]; \n"
+"        sum_re += a.x * b.x + a.y * b.y; \n"
+"        sum_im += a.x * b.y - a.y * b.x; \n"
+"    } \n"
+"    scratch[lid] = (qcomplex)(sum_re, sum_im); \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid].x += scratch[lid + offset].x; \n"
+"            scratch[lid].y += scratch[lid + offset].y; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n";
 
 #if defined(QC2_USE_DOUBLE)
 typedef cl_double2 qc2_cl_complex;
@@ -231,6 +301,71 @@ static const char *CL_KERNEL_SOURCE_6 =
 "    state[idx3] = cadd(cadd(cmul(u30, a0), cmul(u31, a1)), cadd(cmul(u32, a2), cmul(u33, a3))); \n"
 "} \n";
 
+static const char *CL_KERNEL_SOURCE_7 =
+"__kernel void reduce_prob_bit(__global const qcomplex *state, \n"
+"                              ulong dim, \n"
+"                              uint target_qubit, \n"
+"                              uint bit_val, \n"
+"                              __global qreal *partial_sums, \n"
+"                              __local qreal *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    ulong bit = (ulong)1 << target_qubit; \n"
+"    qreal sum = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        uint is_one = ((i & bit) != 0) ? 1u : 0u; \n"
+"        if (is_one == bit_val) { \n"
+"            qcomplex a = state[i]; \n"
+"            sum += a.x * a.x + a.y * a.y; \n"
+"        } \n"
+"    } \n"
+"    scratch[lid] = sum; \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid] += scratch[lid + offset]; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n"
+"__kernel void reduce_fidelity_dot(__global const qcomplex *s1, \n"
+"                                  __global const qcomplex *s2, \n"
+"                                  ulong dim, \n"
+"                                  __global qcomplex *partial_sums, \n"
+"                                  __local qcomplex *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    qreal sum_re = (qreal)0; \n"
+"    qreal sum_im = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        qcomplex a = s1[i]; \n"
+"        qcomplex b = s2[i]; \n"
+"        sum_re += a.x * b.x + a.y * b.y; \n"
+"        sum_im += a.x * b.y - a.y * b.x; \n"
+"    } \n"
+"    scratch[lid] = (qcomplex)(sum_re, sum_im); \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid].x += scratch[lid + offset].x; \n"
+"            scratch[lid].y += scratch[lid + offset].y; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n";
+
 #if defined(QC2_USE_DOUBLE)
 static const char *CACHE_FILENAME = "qc2_kernel_cache_double.bin";
 #elif defined(QC2_USE_FLOAT)
@@ -240,7 +375,7 @@ static const char *CACHE_FILENAME = "qc2_kernel_cache.bin";
 #endif
 
 #define QC2_CACHE_MAGIC   0x51433243u
-#define QC2_CACHE_VERSION 1u
+#define QC2_CACHE_VERSION 2u
 
 typedef struct {
     uint32_t magic;
@@ -266,6 +401,7 @@ static uint64_t compute_kernel_cache_hash(cl_device_id device, const char *heade
     h = fnv1a_update(h, CL_KERNEL_SOURCE_4, strlen(CL_KERNEL_SOURCE_4) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_5, strlen(CL_KERNEL_SOURCE_5) + 1);
     h = fnv1a_update(h, CL_KERNEL_SOURCE_6, strlen(CL_KERNEL_SOURCE_6) + 1);
+    h = fnv1a_update(h, CL_KERNEL_SOURCE_7, strlen(CL_KERNEL_SOURCE_7) + 1);
 
     char dev_info[256];
     size_t info_len = 0;
@@ -280,7 +416,72 @@ static uint64_t compute_kernel_cache_hash(cl_device_id device, const char *heade
 }
 
 static const char* get_precision_kernel_header(void) {
-    #if defined(QC2_USE_DOUBLE)
+    static const char *CL_KERNEL_SOURCE_7 =
+"__kernel void reduce_prob_bit(__global const qcomplex *state, \n"
+"                              ulong dim, \n"
+"                              uint target_qubit, \n"
+"                              uint bit_val, \n"
+"                              __global qreal *partial_sums, \n"
+"                              __local qreal *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    ulong bit = (ulong)1 << target_qubit; \n"
+"    qreal sum = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        uint is_one = ((i & bit) != 0) ? 1u : 0u; \n"
+"        if (is_one == bit_val) { \n"
+"            qcomplex a = state[i]; \n"
+"            sum += a.x * a.x + a.y * a.y; \n"
+"        } \n"
+"    } \n"
+"    scratch[lid] = sum; \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid] += scratch[lid + offset]; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n"
+"__kernel void reduce_fidelity_dot(__global const qcomplex *s1, \n"
+"                                  __global const qcomplex *s2, \n"
+"                                  ulong dim, \n"
+"                                  __global qcomplex *partial_sums, \n"
+"                                  __local qcomplex *scratch) \n"
+"{ \n"
+"    size_t lid = get_local_id(0); \n"
+"    size_t lsize = get_local_size(0); \n"
+"    size_t gid = get_global_id(0); \n"
+"    size_t gstride = get_global_size(0); \n"
+"    qreal sum_re = (qreal)0; \n"
+"    qreal sum_im = (qreal)0; \n"
+"    for (ulong i = (ulong)gid; i < dim; i += (ulong)gstride) { \n"
+"        qcomplex a = s1[i]; \n"
+"        qcomplex b = s2[i]; \n"
+"        sum_re += a.x * b.x + a.y * b.y; \n"
+"        sum_im += a.x * b.y - a.y * b.x; \n"
+"    } \n"
+"    scratch[lid] = (qcomplex)(sum_re, sum_im); \n"
+"    barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    for (size_t offset = lsize >> 1; offset > 0; offset >>= 1) { \n"
+"        if (lid < offset) { \n"
+"            scratch[lid].x += scratch[lid + offset].x; \n"
+"            scratch[lid].y += scratch[lid + offset].y; \n"
+"        } \n"
+"        barrier(CLK_LOCAL_MEM_FENCE); \n"
+"    } \n"
+"    if (lid == 0) { \n"
+"        partial_sums[get_group_id(0)] = scratch[0]; \n"
+"    } \n"
+"} \n";
+
+#if defined(QC2_USE_DOUBLE)
         return "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n"
                "typedef double qreal;\n"
                "typedef double2 qcomplex;\n";
@@ -472,9 +673,10 @@ int qc2_internal_init_opencl(void) {
             CL_KERNEL_SOURCE_3, 
             CL_KERNEL_SOURCE_4, 
             CL_KERNEL_SOURCE_5,
-            CL_KERNEL_SOURCE_6
+            CL_KERNEL_SOURCE_6,
+            CL_KERNEL_SOURCE_7
         };
-        cl_prog = clCreateProgramWithSource(cl_ctx, 7, sources, NULL, &err);
+        cl_prog = clCreateProgramWithSource(cl_ctx, 8, sources, NULL, &err);
         if (!cl_prog) {
             qc2_internal_cleanup_opencl();
             return 0;
@@ -538,6 +740,36 @@ int qc2_internal_init_opencl(void) {
         return 0;
     }
 
+    k_reduce_prob_bit = clCreateKernel(cl_prog, "reduce_prob_bit", &err);
+    if (!k_reduce_prob_bit) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
+    k_reduce_fidelity_dot = clCreateKernel(cl_prog, "reduce_fidelity_dot", &err);
+    if (!k_reduce_fidelity_dot) {
+        qc2_internal_cleanup_opencl();
+        return 0;
+    }
+
+    cl_device = device;
+    k_prob_wg_size = 64;
+    k_fid_wg_size = 64;
+    size_t max_wg = 0;
+    if (clGetKernelWorkGroupInfo(k_reduce_prob_bit, device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(max_wg), &max_wg, NULL) == CL_SUCCESS && max_wg > 0) {
+        size_t cap = (max_wg > 256) ? 256 : max_wg;
+        size_t p2 = 1;
+        while (p2 * 2 <= cap) p2 *= 2;
+        k_prob_wg_size = p2;
+    }
+    max_wg = 0;
+    if (clGetKernelWorkGroupInfo(k_reduce_fidelity_dot, device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(max_wg), &max_wg, NULL) == CL_SUCCESS && max_wg > 0) {
+        size_t cap = (max_wg > 256) ? 256 : max_wg;
+        size_t p2 = 1;
+        while (p2 * 2 <= cap) p2 *= 2;
+        k_fid_wg_size = p2;
+    }
+
     return 1;
 }
 
@@ -551,10 +783,13 @@ void qc2_internal_cleanup_opencl(void) {
     if (k_apply_fredkin_gate) clReleaseKernel(k_apply_fredkin_gate);
     if (k_apply_ccz_gate) clReleaseKernel(k_apply_ccz_gate);
     if (k_apply_2q_unitary) clReleaseKernel(k_apply_2q_unitary);
+    if (k_reduce_prob_bit) clReleaseKernel(k_reduce_prob_bit);
+    if (k_reduce_fidelity_dot) clReleaseKernel(k_reduce_fidelity_dot);
     if (cl_prog) clReleaseProgram(cl_prog);
     if (cl_queue) clReleaseCommandQueue(cl_queue);
     if (cl_ctx) clReleaseContext(cl_ctx);
 
+    cl_device = NULL;
     cl_ctx = NULL;
     cl_queue = NULL;
     cl_prog = NULL;
@@ -564,6 +799,10 @@ void qc2_internal_cleanup_opencl(void) {
     k_apply_fredkin_gate = NULL;
     k_apply_ccz_gate = NULL;
     k_apply_2q_unitary = NULL;
+    k_reduce_prob_bit = NULL;
+    k_reduce_fidelity_dot = NULL;
+    k_prob_wg_size = 64;
+    k_fid_wg_size = 64;
 }
 
 /**
@@ -937,6 +1176,129 @@ int qc2_internal_apply_2q_unitary_opencl(Qc2Register *reg, int qubit1, int qubit
 
     if (err != CL_SUCCESS) return 0;
     reg->device_dirty = 1;
+    return 1;
+}
+
+/**
+ * @brief Computes P(qubit == bit_val) on the OpenCL device using work-group reduction.
+ *
+ * Only transfers up to 256 partial sums back to the host instead of the full state vector.
+ *
+ * @param reg Qc2Register
+ * @param target_qubit Target qubit index
+ * @param bit_val Basis value to sum (0 or 1)
+ * @param out_prob Output pointer for the computed probability
+ * @return 1 on success, 0 on failure.
+ */
+int qc2_internal_prob_bit_opencl(const Qc2Register *reg, int target_qubit, int bit_val, qc2_float *out_prob) {
+    if (!reg || !reg->device_amplitudes || !cl_ctx || !cl_queue || !cl_device || !k_reduce_prob_bit || !out_prob) {
+        return 0;
+    }
+
+    size_t lsize = k_prob_wg_size;
+    if (lsize == 0) lsize = 1;
+    size_t num_groups = (reg->dim + lsize - 1) / lsize;
+    if (num_groups == 0) num_groups = 1;
+    if (num_groups > 256) num_groups = 256;
+    size_t global_size = num_groups * lsize;
+
+    cl_int err = CL_SUCCESS;
+    cl_mem partial_buf = clCreateBuffer(cl_ctx, CL_MEM_WRITE_ONLY, num_groups * sizeof(qc2_float), NULL, &err);
+    if (err != CL_SUCCESS || !partial_buf) return 0;
+
+    cl_ulong dim_arg = (cl_ulong)reg->dim;
+    cl_uint q_arg = (cl_uint)target_qubit;
+    cl_uint b_arg = (cl_uint)(bit_val ? 1 : 0);
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, sizeof(cl_mem), &reg->device_amplitudes);
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, sizeof(cl_ulong), &dim_arg);
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, sizeof(cl_uint), &q_arg);
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, sizeof(cl_uint), &b_arg);
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, sizeof(cl_mem), &partial_buf);
+    err |= clSetKernelArg(k_reduce_prob_bit, arg_idx++, lsize * sizeof(qc2_float), NULL);
+    if (err == CL_SUCCESS) {
+        err = clEnqueueNDRangeKernel(cl_queue, k_reduce_prob_bit, 1, NULL, &global_size, &lsize, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) {
+        clReleaseMemObject(partial_buf);
+        return 0;
+    }
+
+    qc2_float partials[256];
+    err = clEnqueueReadBuffer(cl_queue, partial_buf, CL_TRUE, 0, num_groups * sizeof(qc2_float), partials, 0, NULL, NULL);
+    clReleaseMemObject(partial_buf);
+    if (err != CL_SUCCESS) return 0;
+
+    qc2_float total = QC2_0_0;
+    for (size_t i = 0; i < num_groups; i++) {
+        total += partials[i];
+    }
+    *out_prob = total;
+    return 1;
+}
+
+/**
+ * @brief Computes pure-state fidelity |<reg1|reg2>|^2 on the OpenCL device using work-group reduction.
+ *
+ * Only transfers up to 256 partial complex sums back to the host instead of full state vectors.
+ *
+ * @param reg1 First Qc2Register
+ * @param reg2 Second Qc2Register
+ * @param out_fid Output pointer for the computed fidelity
+ * @return 1 on success, 0 on failure.
+ */
+int qc2_internal_fidelity_opencl(const Qc2Register *reg1, const Qc2Register *reg2, qc2_float *out_fid) {
+    if (!reg1 || !reg2 || !reg1->device_amplitudes || !reg2->device_amplitudes ||
+        !cl_ctx || !cl_queue || !cl_device || !k_reduce_fidelity_dot || !out_fid) {
+        return 0;
+    }
+
+    size_t lsize = k_fid_wg_size;
+    if (lsize == 0) lsize = 1;
+    size_t num_groups = (reg1->dim + lsize - 1) / lsize;
+    if (num_groups == 0) num_groups = 1;
+    if (num_groups > 256) num_groups = 256;
+    size_t global_size = num_groups * lsize;
+
+    cl_int err = CL_SUCCESS;
+    cl_mem partial_buf = clCreateBuffer(cl_ctx, CL_MEM_WRITE_ONLY, num_groups * sizeof(qc2_cl_complex), NULL, &err);
+    if (err != CL_SUCCESS || !partial_buf) return 0;
+
+    cl_ulong dim_arg = (cl_ulong)reg1->dim;
+
+    qc2_cl_lock();
+    cl_uint arg_idx = 0;
+    err |= clSetKernelArg(k_reduce_fidelity_dot, arg_idx++, sizeof(cl_mem), &reg1->device_amplitudes);
+    err |= clSetKernelArg(k_reduce_fidelity_dot, arg_idx++, sizeof(cl_mem), &reg2->device_amplitudes);
+    err |= clSetKernelArg(k_reduce_fidelity_dot, arg_idx++, sizeof(cl_ulong), &dim_arg);
+    err |= clSetKernelArg(k_reduce_fidelity_dot, arg_idx++, sizeof(cl_mem), &partial_buf);
+    err |= clSetKernelArg(k_reduce_fidelity_dot, arg_idx++, lsize * sizeof(qc2_cl_complex), NULL);
+    if (err == CL_SUCCESS) {
+        err = clEnqueueNDRangeKernel(cl_queue, k_reduce_fidelity_dot, 1, NULL, &global_size, &lsize, 0, NULL, NULL);
+    }
+    qc2_cl_unlock();
+
+    if (err != CL_SUCCESS) {
+        clReleaseMemObject(partial_buf);
+        return 0;
+    }
+
+    qc2_cl_complex partials[256];
+    err = clEnqueueReadBuffer(cl_queue, partial_buf, CL_TRUE, 0, num_groups * sizeof(qc2_cl_complex), partials, 0, NULL, NULL);
+    clReleaseMemObject(partial_buf);
+    if (err != CL_SUCCESS) return 0;
+
+    qc2_float dot_re = QC2_0_0;
+    qc2_float dot_im = QC2_0_0;
+    for (size_t i = 0; i < num_groups; i++) {
+        dot_re += (qc2_float)partials[i].s[0];
+        dot_im += (qc2_float)partials[i].s[1];
+    }
+    *out_fid = dot_re * dot_re + dot_im * dot_im;
     return 1;
 }
 #endif

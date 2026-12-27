@@ -19,11 +19,7 @@ option(QC2_USE_TRIG_TABLES "Use linearly interpolated trig lookup tables" OFF)
 option(QC2_PORTABLE "Omit -march=native for portable binaries" OFF)
 set(QC2_U3_TEST_STEP_DEG "10" CACHE STRING "Step size (degrees) for U3 sweep test")
 option(QC2_BUILD_TESTS "Build QC2 test suite" ON)
-if(WIN32)
-    option(QC2_BUILD_SHARED "Build shared library (libqc2.so)" OFF)
-else()
-    option(QC2_BUILD_SHARED "Build shared library (libqc2.so)" ON)
-endif()
+option(QC2_BUILD_SHARED "Build shared library (libqc2.so / qc2.dll)" ON)
 
 if(QC2_PRECISION STREQUAL "FLOAT")
     set(QC2_CONFIG_PRECISION_FLOAT 1)
@@ -197,6 +193,16 @@ if(QC2_BUILD_SHARED)
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR}
     )
+    if(WIN32)
+        set_target_properties(qc2_shared PROPERTIES
+            RUNTIME_OUTPUT_NAME qc2
+            ARCHIVE_OUTPUT_NAME qc2_dll
+        )
+    endif()
+    target_compile_definitions(qc2_shared
+        PRIVATE QC2_BUILDING_DLL
+        INTERFACE QC2_SHARED
+    )
     target_include_directories(qc2_shared PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
@@ -215,6 +221,10 @@ if(QC2_BUILD_SHARED)
     if(MSVC)
         target_compile_definitions(qc2_shared PRIVATE _CRT_SECURE_NO_WARNINGS QC2_COMPILER_NAME=\"msvc\")
         target_compile_options(qc2_shared PRIVATE /W4)
+        if(QC2_OPENMP AND QC2_HAS_MSVC_OPENMP_LLVM)
+            target_compile_options(qc2_shared PUBLIC /openmp:llvm)
+            target_compile_definitions(qc2_shared PUBLIC QC2_USE_OPENMP)
+        endif()
     else()
         target_compile_definitions(qc2_shared PRIVATE QC2_COMPILER_NAME=\"${CMAKE_C_COMPILER_ID}\")
         target_compile_options(qc2_shared PRIVATE -Wall -Wextra -pedantic -Wshadow -Wconversion -Wunreachable-code)
@@ -300,6 +310,18 @@ if(QC2_BUILD_TESTS)
     add_test(NAME qft_test COMMAND qft_test 6)
     add_test(NAME thread_safety COMMAND thread_safety)
     add_test(NAME cpp_compat COMMAND cpp_compat)
+
+    if(QC2_BUILD_SHARED)
+        add_executable(bell_state_shared tests/bell_state.c)
+        target_link_libraries(bell_state_shared PRIVATE qc2_shared)
+        if(MSVC)
+            target_compile_definitions(bell_state_shared PRIVATE _CRT_SECURE_NO_WARNINGS)
+            target_compile_options(bell_state_shared PRIVATE /W4)
+        else()
+            target_compile_options(bell_state_shared PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(NAME bell_state_shared COMMAND bell_state_shared)
+    endif()
 
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/train_samples.bin" AND
        EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/test_samples.bin")

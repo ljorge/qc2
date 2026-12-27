@@ -83,7 +83,7 @@ int main(int argc, const char *argv[]) {
     // Test 1: QFT|0...0> produces uniform superposition 1/sqrt(dim)
     qc2_reset(reg);
     apply_qft(reg, n_qubits);
-    (void)qc2_get_prob_one(reg, 0); // Sync OpenCL host memory if enabled
+    qc2_sync_host(reg); // Sync OpenCL host memory if enabled
     qc2_float expected_amp = QC2_1_0 / QC2_SQRT((qc2_float)reg->dim);
     int test1_ok = 1;
     for (size_t i = 0; i < reg->dim; i++) {

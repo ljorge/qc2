@@ -43,8 +43,8 @@ static void assert_amp(const Qc2Register *reg, size_t idx, qc2_complex expected,
         tests_failed++;
         return;
     }
-    // Force OpenCL host synchronization when GPU backend is active
-    (void)qc2_get_prob_one(reg, 0);
+    // Explicitly synchronize OpenCL host buffer when GPU backend is active
+    qc2_sync_host((Qc2Register *)reg);
     qc2_complex actual = reg->amplitudes[idx];
     qc2_float dre = QC2_ABS(QC2_CREAL(actual) - QC2_CREAL(expected));
     qc2_float dim = QC2_ABS(QC2_CIMAG(actual) - QC2_CIMAG(expected));
@@ -179,7 +179,7 @@ static void test_rotations(void) {
 
                 qc2_reset(r);
                 qc2_u3(r, 0, theta, phi, lambda);
-                (void)qc2_get_prob_one(r, 0); // Sync OpenCL if active
+                qc2_sync_host(r); // Sync OpenCL if active
 
                 qc2_float half_t = theta / QC2_2_0;
                 qc2_complex exp_a0 = qc2_cfrom_real(QC2_COS(half_t));
@@ -218,7 +218,7 @@ static void test_rotations(void) {
                 qc2_reset(r);
                 qc2_pauli_x(r, 0);
                 qc2_u3(r, 0, theta, phi, lambda);
-                (void)qc2_get_prob_one(r, 0); // Sync OpenCL if active
+                qc2_sync_host(r); // Sync OpenCL if active
 
                 qc2_float half_t = theta / QC2_2_0;
                 qc2_complex exp_a0 = qc2_cscale(qc2_cmplx(QC2_COS(lambda), QC2_SIN(lambda)), -QC2_SIN(half_t));
@@ -1053,6 +1053,17 @@ static void test_edge_cases_and_safety(void) {
     assert_amp(r, (size_t)m, qc2_cfrom_real(QC2_1_0), "qc2_measure(unnormalized) normalizes surviving amp to 1.0");
     assert_amp(r, (size_t)(1 - m), qc2_cfrom_real(QC2_0_0), "qc2_measure(unnormalized) zeroes orthogonal amp");
     qc2_destroy_register(r);
+
+    // Complex conjugate helper verification (exercises qc2_cconj)
+    qc2_complex z = qc2_cmplx((qc2_float)3.0, (qc2_float)-4.0);
+    qc2_complex zc = qc2_cconj(z);
+    qc2_complex z_norm2 = qc2_cmul(z, zc);
+    assert_true(QC2_ABS(QC2_CREAL(zc) - (qc2_float)3.0) < QC2_TEST_TOLERANCE &&
+                QC2_ABS(QC2_CIMAG(zc) - (qc2_float)4.0) < QC2_TEST_TOLERANCE,
+                "qc2_cconj(3 - 4i) == 3 + 4i");
+    assert_true(QC2_ABS(QC2_CREAL(z_norm2) - (qc2_float)25.0) < QC2_TEST_TOLERANCE &&
+                QC2_ABS(QC2_CIMAG(z_norm2)) < QC2_TEST_TOLERANCE,
+                "z * qc2_cconj(z) == 25 + 0i");
 }
 
 int main(void) {

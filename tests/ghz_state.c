@@ -59,7 +59,8 @@ int main(int argc, const char *argv[]) {
 
     // Pre-measurement verification of GHZ amplitudes and probability
     const qc2_float inv_s2 = QC2_1_0 / QC2_SQRT(QC2_2_0);
-    qc2_float p0 = qc2_get_prob_one(reg, 0); // Also syncs OpenCL host memory if enabled
+    qc2_float p0 = qc2_get_prob_one(reg, 0);
+    qc2_sync_host(reg); // Sync OpenCL host memory before reading amplitudes directly
     int state_ok = (QC2_ABS(p0 - QC2_0_5) < QC2_TEST_TOLERANCE) &&
                    (QC2_ABS(QC2_CREAL(reg->amplitudes[0]) - inv_s2) < QC2_TEST_TOLERANCE) &&
                    (QC2_ABS(QC2_CREAL(reg->amplitudes[reg->dim - 1]) - inv_s2) < QC2_TEST_TOLERANCE);

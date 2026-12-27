@@ -92,7 +92,7 @@ void qc2_seed(unsigned int seed) {
  * @param size bytes to allocate.
  * @return void* pointer to memory or NULL.
  */
-void* qc2_internal_malloc(size_t size) {
+static void* qc2_internal_malloc(size_t size) {
     if (size == 0) return NULL;
     #if defined(QC2_ALIGNED_MEMORY)
         #if defined(_WIN32)
@@ -112,7 +112,7 @@ void* qc2_internal_malloc(size_t size) {
  *
  * @param ptr Pointer to free.
  */
-void qc2_internal_free(void *ptr) {
+static void qc2_internal_free(void *ptr) {
     #if defined(QC2_ALIGNED_MEMORY) && defined(_WIN32)
     _aligned_free(ptr);
     #else
@@ -131,7 +131,7 @@ static qc2_float *sin_table = NULL;
  *
  * @return 1 on success, 0 on failure.
  */
-int qc2_internal_init_trig_tables(void) {
+static int qc2_internal_init_trig_tables(void) {
     if (sin_table) return 1;
     sin_table = qc2_internal_malloc((QC2_TRIG_TABLE_SIZE + 1) * sizeof(qc2_float));
     if (!sin_table) return 0;
@@ -151,7 +151,7 @@ int qc2_internal_init_trig_tables(void) {
 /**
  * @brief Frees the trig table.
  */
-void qc2_internal_cleanup_trig_tables(void) {
+static void qc2_internal_cleanup_trig_tables(void) {
     if (sin_table) {
         qc2_internal_free(sin_table);
         sin_table = NULL;
@@ -315,6 +315,15 @@ void qc2_reset(Qc2Register *reg) {
     #endif
 }
 
+void qc2_sync_host(Qc2Register *reg) {
+    if (!reg) return;
+    #if defined(QC2_USE_OPENCL)
+    qc2_internal_sync_to_host(reg);
+    #else
+    (void)reg;
+    #endif
+}
+
 void qc2_print_state(Qc2Register *reg) {
     if (!reg) return;
     #if defined(QC2_USE_OPENCL)
@@ -336,7 +345,13 @@ void qc2_print_state(Qc2Register *reg) {
 static qc2_float get_prob_bit(const Qc2Register *reg, int target_qubit, int bit_val) {
     if (!reg || target_qubit < 0 || target_qubit >= reg->n_qubits) return QC2_0_0;
     #if defined(QC2_USE_OPENCL)
-    qc2_internal_sync_to_host((Qc2Register*)reg);
+    if (reg->device_dirty) {
+        qc2_float gpu_prob = QC2_0_0;
+        if (qc2_internal_prob_bit_opencl(reg, target_qubit, bit_val, &gpu_prob)) {
+            return gpu_prob;
+        }
+        qc2_internal_sync_to_host((Qc2Register*)reg);
+    }
     #endif
 
     qc2_float prob = QC2_0_0;
@@ -566,8 +581,16 @@ qc2_float qc2_fidelity(const Qc2Register *reg1, const Qc2Register *reg2) {
     if (reg1->dim != reg2->dim) return QC2_0_0;
 
     #if defined(QC2_USE_OPENCL)
-    qc2_internal_sync_to_host((Qc2Register*)reg1);
-    qc2_internal_sync_to_host((Qc2Register*)reg2);
+    if (reg1->device_dirty || reg2->device_dirty) {
+        if (!reg1->device_dirty) qc2_internal_sync_to_device((Qc2Register*)reg1);
+        if (!reg2->device_dirty) qc2_internal_sync_to_device((Qc2Register*)reg2);
+        qc2_float gpu_fid = QC2_0_0;
+        if (qc2_internal_fidelity_opencl(reg1, reg2, &gpu_fid)) {
+            return gpu_fid;
+        }
+        qc2_internal_sync_to_host((Qc2Register*)reg1);
+        qc2_internal_sync_to_host((Qc2Register*)reg2);
+    }
     #endif
 
     qc2_float dot_re = QC2_0_0;

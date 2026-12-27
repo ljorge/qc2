@@ -353,6 +353,20 @@ typedef struct Qc2Register {
 #endif
 } Qc2Register;
 
+#if defined(_WIN32) || defined(__CYGWIN__)
+    #if defined(QC2_BUILDING_DLL)
+        #define QC2_API __declspec(dllexport)
+    #elif defined(QC2_SHARED)
+        #define QC2_API __declspec(dllimport)
+    #else
+        #define QC2_API
+    #endif
+#elif defined(__GNUC__) && __GNUC__ >= 4
+    #define QC2_API __attribute__((visibility("default")))
+#else
+    #define QC2_API
+#endif
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
@@ -362,7 +376,7 @@ extern "C" {
  *
  * @param seed The seed value.
  */
-void qc2_seed(unsigned int seed);
+QC2_API void qc2_seed(unsigned int seed);
 
 /**
  * @brief Initializes the QC2 library.
@@ -372,14 +386,14 @@ void qc2_seed(unsigned int seed);
  *
  * @return 1 on success, 0 on failure.
  */
-int qc2_init(void);
+QC2_API int qc2_init(void);
 
 /**
  * @brief Cleans up resources used by the QC2 library.
  *
  * Frees internal tables and OpenCL context.
  */
-void qc2_destroy(void);
+QC2_API void qc2_destroy(void);
 
 /**
  * @brief Creates a new quantum register.
@@ -389,7 +403,7 @@ void qc2_destroy(void);
  * @param n_qubits Number of qubits in the register.
  * @return Pointer to the new Qc2Register, or NULL on failure.
  */
-Qc2Register* qc2_create_register(int n_qubits);
+QC2_API Qc2Register* qc2_create_register(int n_qubits);
 
 /**
  * @brief Destroys a quantum register.
@@ -398,14 +412,24 @@ Qc2Register* qc2_create_register(int n_qubits);
  *
  * @param reg Pointer to the Qc2Register to destroy.
  */
-void qc2_destroy_register(Qc2Register *reg);
+QC2_API void qc2_destroy_register(Qc2Register *reg);
 
 /**
  * @brief Resets the quantum register to the state |0...0>.
  *
  * @param reg Pointer to the Qc2Register.
  */
-void qc2_reset(Qc2Register *reg);
+QC2_API void qc2_reset(Qc2Register *reg);
+
+/**
+ * @brief Synchronizes device amplitudes to host memory if the GPU buffer is dirty.
+ *
+ * When compiled with OpenCL support, call this before reading
+ * @c reg->amplitudes directly on the host. Without OpenCL this is a no-op.
+ *
+ * @param reg Pointer to the Qc2Register.
+ */
+QC2_API void qc2_sync_host(Qc2Register *reg);
 
 /**
  * @brief Prints the current state vector to stdout.
@@ -414,7 +438,7 @@ void qc2_reset(Qc2Register *reg);
  *
  * @param reg Pointer to the Qc2Register.
  */
-void qc2_print_state(Qc2Register *reg);
+QC2_API void qc2_print_state(Qc2Register *reg);
 
 // Gates
 
@@ -429,7 +453,7 @@ void qc2_print_state(Qc2Register *reg);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_pauli_x(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_pauli_x(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Pauli-Y gate to a target qubit.
@@ -442,7 +466,7 @@ int qc2_pauli_x(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_pauli_y(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_pauli_y(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Pauli-Z gate to a target qubit.
@@ -455,7 +479,7 @@ int qc2_pauli_y(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_pauli_z(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_pauli_z(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Hadamard gate to a target qubit.
@@ -469,7 +493,7 @@ int qc2_pauli_z(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_hadamard(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_hadamard(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Phase gate (S gate) to a target qubit.
@@ -483,7 +507,7 @@ int qc2_hadamard(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_phase(Qc2Register *reg, int target_qubit); // S gate
+QC2_API int qc2_phase(Qc2Register *reg, int target_qubit); // S gate
 
 /**
  * @brief Applies the T gate to a target qubit.
@@ -497,7 +521,7 @@ int qc2_phase(Qc2Register *reg, int target_qubit); // S gate
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_t_gate(Qc2Register *reg, int target_qubit); // T gate
+QC2_API int qc2_t_gate(Qc2Register *reg, int target_qubit); // T gate
 
 // Rotation Gates
 
@@ -513,7 +537,7 @@ int qc2_t_gate(Qc2Register *reg, int target_qubit); // T gate
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_rx(Qc2Register *reg, int target_qubit, qc2_float theta);
+QC2_API int qc2_rx(Qc2Register *reg, int target_qubit, qc2_float theta);
 
 /**
  * @brief Applies a rotation around the Y axis.
@@ -527,7 +551,7 @@ int qc2_rx(Qc2Register *reg, int target_qubit, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ry(Qc2Register *reg, int target_qubit, qc2_float theta);
+QC2_API int qc2_ry(Qc2Register *reg, int target_qubit, qc2_float theta);
 
 /**
  * @brief Applies a rotation around the Z axis.
@@ -541,7 +565,7 @@ int qc2_ry(Qc2Register *reg, int target_qubit, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_rz(Qc2Register *reg, int target_qubit, qc2_float theta);
+QC2_API int qc2_rz(Qc2Register *reg, int target_qubit, qc2_float theta);
 
 // Generic Gate
 
@@ -560,7 +584,7 @@ int qc2_rz(Qc2Register *reg, int target_qubit, qc2_float theta);
  * @param lambda Phase parameter in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_u3(Qc2Register *reg, int target_qubit, qc2_float theta, qc2_float phi, qc2_float lambda);
+QC2_API int qc2_u3(Qc2Register *reg, int target_qubit, qc2_float theta, qc2_float phi, qc2_float lambda);
 
 // Two Qubit Gates
 // Note on bit-ordering: state vector indices are little-endian (bit k = 1 << k).
@@ -583,7 +607,7 @@ int qc2_u3(Qc2Register *reg, int target_qubit, qc2_float theta, qc2_float phi, q
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cnot(Qc2Register *reg, int control, int target);
+QC2_API int qc2_cnot(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-Y gate.
@@ -600,7 +624,7 @@ int qc2_cnot(Qc2Register *reg, int control, int target);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cy(Qc2Register *reg, int control, int target);
+QC2_API int qc2_cy(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-Z gate.
@@ -617,7 +641,7 @@ int qc2_cy(Qc2Register *reg, int control, int target);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cz(Qc2Register *reg, int control, int target);
+QC2_API int qc2_cz(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-Phase gate.
@@ -635,7 +659,7 @@ int qc2_cz(Qc2Register *reg, int control, int target);
  * @param theta Phase angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cp(Qc2Register *reg, int control, int target, qc2_float theta);
+QC2_API int qc2_cp(Qc2Register *reg, int control, int target, qc2_float theta);
 
 /**
  * @brief Swaps the states of two qubits.
@@ -651,7 +675,7 @@ int qc2_cp(Qc2Register *reg, int control, int target, qc2_float theta);
  * @param qubit2 Index of the second qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_swap(Qc2Register *reg, int qubit1, int qubit2);
+QC2_API int qc2_swap(Qc2Register *reg, int qubit1, int qubit2);
 
 // Three Qubit Gates
 
@@ -675,7 +699,7 @@ int qc2_swap(Qc2Register *reg, int qubit1, int qubit2);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ccnot(Qc2Register *reg, int control1, int control2, int target); // Toffoli
+QC2_API int qc2_ccnot(Qc2Register *reg, int control1, int control2, int target); // Toffoli
 
 // Measurement
 
@@ -688,7 +712,7 @@ int qc2_ccnot(Qc2Register *reg, int control1, int control2, int target); // Toff
  * @param target_qubit Index of the qubit to measure.
  * @return The result of the measurement (0 or 1), or -1 on invalid input.
  */
-int qc2_measure(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_measure(Qc2Register *reg, int target_qubit);
 
 // Utilities
 
@@ -701,7 +725,7 @@ int qc2_measure(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the qubit.
  * @return Probability [0.0, 1.0], or 0.0 on invalid input.
  */
-qc2_float qc2_get_prob_zero(const Qc2Register *reg, int target_qubit);
+QC2_API qc2_float qc2_get_prob_zero(const Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Calculates the probability of measuring 1 for a qubit.
@@ -712,7 +736,7 @@ qc2_float qc2_get_prob_zero(const Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the qubit.
  * @return Probability [0.0, 1.0], or 0.0 on invalid input.
  */
-qc2_float qc2_get_prob_one(const Qc2Register *reg, int target_qubit);
+QC2_API qc2_float qc2_get_prob_one(const Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Identity gate (I) to a target qubit.
@@ -725,7 +749,7 @@ qc2_float qc2_get_prob_one(const Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_identity(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_identity(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Square-Root of X gate (√X) to a target qubit.
@@ -740,7 +764,7 @@ int qc2_identity(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_sqrt_x(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_sqrt_x(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Square-Root of Z gate (√Z) to a target qubit.
@@ -754,7 +778,7 @@ int qc2_sqrt_x(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_sqrt_z(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_sqrt_z(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the U1 gate (phase rotation) to a target qubit.
@@ -769,7 +793,7 @@ int qc2_sqrt_z(Qc2Register *reg, int target_qubit);
  * @param lambda Phase angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_u1(Qc2Register *reg, int target_qubit, qc2_float lambda);
+QC2_API int qc2_u1(Qc2Register *reg, int target_qubit, qc2_float lambda);
 
 /**
  * @brief Applies the U2 gate to a target qubit.
@@ -784,7 +808,7 @@ int qc2_u1(Qc2Register *reg, int target_qubit, qc2_float lambda);
  * @param lambda Phase parameter in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_u2(Qc2Register *reg, int target_qubit, qc2_float phi, qc2_float lambda);
+QC2_API int qc2_u2(Qc2Register *reg, int target_qubit, qc2_float phi, qc2_float lambda);
 
 /**
  * @brief Applies the Phase gate (P) to a target qubit.
@@ -798,7 +822,7 @@ int qc2_u2(Qc2Register *reg, int target_qubit, qc2_float phi, qc2_float lambda);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_p(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_p(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Phase dagger gate (P†) to a target qubit.
@@ -812,7 +836,7 @@ int qc2_p(Qc2Register *reg, int target_qubit);
  * @param target_qubit Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_p_dagger(Qc2Register *reg, int target_qubit);
+QC2_API int qc2_p_dagger(Qc2Register *reg, int target_qubit);
 
 /**
  * @brief Applies the Hadamard gate to a row of qubits.
@@ -825,7 +849,7 @@ int qc2_p_dagger(Qc2Register *reg, int target_qubit);
  * @param num_qubits Number of qubits to apply Hadamard.
  * @return 1 on success, 0 on failure.
  */
-int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits);
+QC2_API int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits);
 
 /**
  * @brief Applies the Walsh-Hadamard transform.
@@ -836,7 +860,7 @@ int qc2_hadamard_row(Qc2Register *reg, int first_qubit, int num_qubits);
  * @param reg Pointer to the Qc2Register.
  * @return 1 on success, 0 on failure.
  */
-int qc2_walsh(Qc2Register *reg);
+QC2_API int qc2_walsh(Qc2Register *reg);
 
 /**
  * @brief Applies the Controlled-Hadamard (CH) gate.
@@ -853,7 +877,7 @@ int qc2_walsh(Qc2Register *reg);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ch(Qc2Register *reg, int control, int target);
+QC2_API int qc2_ch(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-Phase (CS) gate.
@@ -870,7 +894,7 @@ int qc2_ch(Qc2Register *reg, int control, int target);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cs(Qc2Register *reg, int control, int target);
+QC2_API int qc2_cs(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-T (CT) gate.
@@ -887,7 +911,7 @@ int qc2_cs(Qc2Register *reg, int control, int target);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ct(Qc2Register *reg, int control, int target);
+QC2_API int qc2_ct(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Controlled-RX (CRX) gate.
@@ -905,7 +929,7 @@ int qc2_ct(Qc2Register *reg, int control, int target);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_crx(Qc2Register *reg, int control, int target, qc2_float theta);
+QC2_API int qc2_crx(Qc2Register *reg, int control, int target, qc2_float theta);
 
 /**
  * @brief Applies the Controlled-RY (CRY) gate.
@@ -923,7 +947,7 @@ int qc2_crx(Qc2Register *reg, int control, int target, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cry(Qc2Register *reg, int control, int target, qc2_float theta);
+QC2_API int qc2_cry(Qc2Register *reg, int control, int target, qc2_float theta);
 
 /**
  * @brief Applies the Controlled-RZ (CRZ) gate.
@@ -941,7 +965,7 @@ int qc2_cry(Qc2Register *reg, int control, int target, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta);
+QC2_API int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta);
 
 /**
  * @brief Applies the Controlled-U1 (CU1) gate.
@@ -959,7 +983,7 @@ int qc2_crz(Qc2Register *reg, int control, int target, qc2_float theta);
  * @param lambda Phase angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda);
+QC2_API int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda);
 
 /**
  * @brief Applies the iSWAP gate.
@@ -976,7 +1000,7 @@ int qc2_cu1(Qc2Register *reg, int control, int target, qc2_float lambda);
  * @param qubit2 Index of the second qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2);
+QC2_API int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2);
 
 /**
  * @brief Applies the Square-Root of CNOT (√CNOT) gate.
@@ -996,7 +1020,7 @@ int qc2_iswap(Qc2Register *reg, int qubit1, int qubit2);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_sqrt_cnot(Qc2Register *reg, int control, int target);
+QC2_API int qc2_sqrt_cnot(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the RXX gate (rotation around XX axis).
@@ -1014,7 +1038,7 @@ int qc2_sqrt_cnot(Qc2Register *reg, int control, int target);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_rxx(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
+QC2_API int qc2_rxx(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
 
 /**
  * @brief Applies the RYY gate (rotation around YY axis).
@@ -1032,7 +1056,7 @@ int qc2_rxx(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ryy(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
+QC2_API int qc2_ryy(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
 
 /**
  * @brief Applies the RZZ gate (rotation around ZZ axis).
@@ -1050,7 +1074,7 @@ int qc2_ryy(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
  * @param theta Rotation angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_rzz(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
+QC2_API int qc2_rzz(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
 
 /**
  * @brief Applies the ECR (echoed RZX) gate.
@@ -1067,7 +1091,7 @@ int qc2_rzz(Qc2Register *reg, int qubit1, int qubit2, qc2_float theta);
  * @param qubit2 Index of the second qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ecr(Qc2Register *reg, int qubit1, int qubit2);
+QC2_API int qc2_ecr(Qc2Register *reg, int qubit1, int qubit2);
 
 /**
  * @brief Applies CZ equivalent gate.
@@ -1084,7 +1108,7 @@ int qc2_ecr(Qc2Register *reg, int qubit1, int qubit2);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cz_equiv(Qc2Register *reg, int control, int target);
+QC2_API int qc2_cz_equiv(Qc2Register *reg, int control, int target);
 
 /**
  * @brief Applies the Fredkin gate (CSWAP).
@@ -1106,7 +1130,7 @@ int qc2_cz_equiv(Qc2Register *reg, int control, int target);
  * @param target2 Index of the second target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_fredkin(Qc2Register *reg, int control, int target1, int target2);
+QC2_API int qc2_fredkin(Qc2Register *reg, int control, int target1, int target2);
 
 /**
  * @brief Applies the Controlled-Controlled-Hadamard (CCH) gate.
@@ -1128,7 +1152,7 @@ int qc2_fredkin(Qc2Register *reg, int control, int target1, int target2);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_cch(Qc2Register *reg, int control1, int control2, int target);
+QC2_API int qc2_cch(Qc2Register *reg, int control1, int control2, int target);
 
 /**
  * @brief Applies the Controlled-Controlled-Z (CCZ) gate.
@@ -1151,7 +1175,7 @@ int qc2_cch(Qc2Register *reg, int control1, int control2, int target);
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ccz(Qc2Register *reg, int control1, int control2, int target);
+QC2_API int qc2_ccz(Qc2Register *reg, int control1, int control2, int target);
 
 /**
  * @brief Applies the Controlled-Controlled-Phase (CCP) gate.
@@ -1174,7 +1198,7 @@ int qc2_ccz(Qc2Register *reg, int control1, int control2, int target);
  * @param theta Phase angle in radians.
  * @return 1 on success, 0 on failure.
  */
-int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float theta);
+QC2_API int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float theta);
 
 /**
  * @brief Applies the Toffoli gate - alias for compatibility.
@@ -1196,7 +1220,7 @@ int qc2_ccp(Qc2Register *reg, int control1, int control2, int target, qc2_float 
  * @param target Index of the target qubit.
  * @return 1 on success, 0 on failure.
  */
-int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target);
+QC2_API int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target);
 
 // Advanced Measurements
 
@@ -1211,7 +1235,7 @@ int qc2_toffoli(Qc2Register *reg, int control1, int control2, int target);
  * @return Pointer to array of measurement results (0 or 1), or NULL on failure.
  *         Caller is responsible for freeing the returned array.
  */
-int* qc2_measure_multiple(Qc2Register *reg, const int *qubits, int num_qubits);
+QC2_API int* qc2_measure_multiple(Qc2Register *reg, const int *qubits, int num_qubits);
 
 /**
  * @brief Gets probabilities for multiple qubits without collapsing.
@@ -1224,7 +1248,7 @@ int* qc2_measure_multiple(Qc2Register *reg, const int *qubits, int num_qubits);
  * @return Pointer to array of probabilities, or NULL on failure.
  *         Caller is responsible for freeing the returned array.
  */
-qc2_float* qc2_measure_partial(const Qc2Register *reg, const int *qubits, int num_qubits);
+QC2_API qc2_float* qc2_measure_partial(const Qc2Register *reg, const int *qubits, int num_qubits);
 
 /**
  * @brief Measures a qubit in an arbitrary basis.
@@ -1239,7 +1263,7 @@ qc2_float* qc2_measure_partial(const Qc2Register *reg, const int *qubits, int nu
  * @param basis Basis to measure in (0=X, 1=Y, 2=Z).
  * @return Measurement result (0 or 1), or -1 on invalid input/basis.
  */
-int qc2_measure_basis(Qc2Register *reg, int qubit, int basis);
+QC2_API int qc2_measure_basis(Qc2Register *reg, int qubit, int basis);
 
 // Utilities
 
@@ -1251,7 +1275,7 @@ int qc2_measure_basis(Qc2Register *reg, int qubit, int basis);
  * @param reg Pointer to the Qc2Register.
  * @return 1 on success, 0 on failure.
  */
-int qc2_normalize(Qc2Register *reg);
+QC2_API int qc2_normalize(Qc2Register *reg);
 
 /**
  * @brief Calculates the fidelity between two quantum states.
@@ -1262,7 +1286,7 @@ int qc2_normalize(Qc2Register *reg);
  * @param reg2 Pointer to the second Qc2Register.
  * @return Fidelity value [0.0, 1.0], or 0.0 on invalid/mismatched input.
  */
-qc2_float qc2_fidelity(const Qc2Register *reg1, const Qc2Register *reg2);
+QC2_API qc2_float qc2_fidelity(const Qc2Register *reg1, const Qc2Register *reg2);
 
 /**
  * @brief Computes the partial trace of a quantum register.
@@ -1277,7 +1301,7 @@ qc2_float qc2_fidelity(const Qc2Register *reg1, const Qc2Register *reg2);
  * @return Pointer to array of probabilities for each basis state of remaining qubits, or NULL on failure.
  *         Caller is responsible for freeing the returned array.
  */
-qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace, 
+QC2_API qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace, 
                         int num_qubits, const int *remaining_qubits, int num_remaining);
 
 /**
@@ -1286,7 +1310,7 @@ qc2_float* qc2_partial_trace(const Qc2Register *reg, const int *qubits_to_trace,
  * @param reg Pointer to the Qc2Register to copy.
  * @return Pointer to new Qc2Register, or NULL on failure.
  */
-Qc2Register* qc2_copy(const Qc2Register *reg);
+QC2_API Qc2Register* qc2_copy(const Qc2Register *reg);
 
 #if defined(__cplusplus)
 }

@@ -595,12 +595,36 @@ The library supports seamless switching between precisions via compile-time cons
 
 ## Platform and Build
 
-**Platform:**
+**Platform (64-bit only):**
 
-- **Linux:** Native support (Debian/Ubuntu optimized).
-- **Windows:** Supported via MinGW/WSL (automatically handles aligned memory).
+- **Linux:** Ubuntu x64 (native `gcc` & `clang`, OpenCL PoCL).
+- **Windows:** MSVC x64 via CMake/Ninja (static `qc2.lib` and shared `qc2.dll`) and MSYS2 x64 (`MINGW64 gcc`, `CLANG64 clang`).
+- **BSD:** FreeBSD x64, NetBSD x64, and OpenBSD x64 (`gmake`).
 
-**Build System:** `Makefile` driven.
+**Build Systems:** `Makefile` (GNU Make on Linux, MSYS2, and BSD) and `CMakeLists.txt` (CMake/Ninja for Windows MSVC).
+
+### Directory Structure
+
+| Path | Description |
+| :--- | :--- |
+| `inc/` | Public (`qc2.h`) and internal (`qc2_internal.h`) headers |
+| `src/` | Library implementation (`qc2_core.c`, `qc2_gates.c`, `qc2_opencl.c`) |
+| `bld/` | Build outputs (`obj/`, `lib/`, `tests/`, `qc2_config.h`, `qc2.pc`, `doc/`, `coverage_report/`) — gitignored |
+| `tests/` | Test suite, algorithms, benchmarks, C++17 compatibility test, and `tests/data/` fixtures |
+| `scripts/` | CI matrix runners (`ci_run_matrix.sh`, `ci_run_msvc_matrix.ps1`), `full_compile.sh`, and `preprocess_qml.py` |
+
+### Continuous Integration
+
+- **Default fast CI (`.github/workflows/ci.yml`):** runs automatically on every `push` (`main`, `ci/**`) and `pull_request` — Ubuntu x64 only, 12 parallel jobs (`gcc`/`clang` × 3 precisions, static+shared, common flags, ASan/UBSan/TSan, OpenCL PoCL, namespace/cppcheck/Doxygen), `timeout-minutes: 5`.
+- **Exhaustive CI (`.github/workflows/ci-exhaustive.yml`):** manual `workflow_dispatch` only — 20 parallel shards covering **1,340 combinations** across Ubuntu (632), Windows MSVC (48), Windows MSYS2 (240), FreeBSD (192), NetBSD (108), and OpenBSD (120).
+
+```bash
+gh workflow run ci-exhaustive.yml
+```
+
+### OpenCL Notes
+
+When `OPENCL=1`, `qc2_get_prob_zero()`, `qc2_get_prob_one()`, and `qc2_fidelity()` execute work-group reductions directly on the GPU without transferring the full state vector back to host memory. Call `qc2_sync_host(reg)` before reading `reg->amplitudes` directly from host code.
 
 ### Documentation
 
@@ -640,7 +664,7 @@ You can pass these variables to `make` to configure the build:
 # Generate test datasets (Required for QML tests)
 python3 scripts/preprocess_qml.py
 
-# Build with CMake (Windows MSVC — 64-bit only)
+# Build with CMake (Windows MSVC — 64-bit only; builds qc2.lib and qc2.dll)
 cmake -S . -B bld -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build bld
 ctest --test-dir bld --output-on-failure

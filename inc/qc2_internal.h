@@ -19,18 +19,12 @@
 #include <omp.h>
 #endif
 
-// -- Memory Abstraction --
-void* qc2_internal_malloc(size_t size);
-void qc2_internal_free(void *ptr);
-
 // -- Math Helpers --
 #if defined(QC2_USE_TRIG_TABLES)
 #define QC2_TRIG_TABLE_SIZE 360000
 
 qc2_float qc2_internal_fast_sin(qc2_float theta);
 qc2_float qc2_internal_fast_cos(qc2_float theta);
-int qc2_internal_init_trig_tables(void);
-void qc2_internal_cleanup_trig_tables(void);
 #else
 #define qc2_internal_fast_sin QC2_SIN
 #define qc2_internal_fast_cos QC2_COS
@@ -58,6 +52,8 @@ int qc2_internal_apply_2q_unitary_opencl(Qc2Register *reg, int qubit1, int qubit
 int qc2_internal_opencl_init_register(Qc2Register *reg);
 void qc2_internal_opencl_free_register(Qc2Register *reg);
 void qc2_internal_opencl_reset_register(Qc2Register *reg);
+int qc2_internal_prob_bit_opencl(const Qc2Register *reg, int target_qubit, int bit_val, qc2_float *out_prob);
+int qc2_internal_fidelity_opencl(const Qc2Register *reg1, const Qc2Register *reg2, qc2_float *out_fid);
 #endif
 
 #endif // QC2_INTERNAL_H

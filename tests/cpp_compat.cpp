@@ -28,6 +28,7 @@ int main() {
         ok = 0;
     }
 
+    qc2_sync_host(reg);
     qc2_complex a0 = reg->amplitudes[0];
     qc2_complex a3 = reg->amplitudes[3];
     if (QC2_ABS(QC2_CREAL(a0) - inv_sqrt2) > QC2_TEST_TOLERANCE ||
@@ -53,10 +54,10 @@ int main() {
 
     // Verify complex arithmetic macros and portable helpers work with std::complex
     qc2_complex phase = QC2_CEXP(qc2_cscale(QC2_I, QC2_PI_HALF));
-    qc2_complex sum = qc2_cadd(phase, qc2_cmplx(QC2_0_0, -QC2_1_0));
+    qc2_complex sum = qc2_cadd(phase, qc2_cconj(phase));
     if (QC2_ABS(QC2_CABS(phase) - QC2_1_0) > QC2_TEST_TOLERANCE ||
         QC2_ABS(QC2_CABS(sum)) > QC2_TEST_TOLERANCE) {
-        std::fprintf(stderr, "[FAIL] QC2_CEXP / QC2_CABS / qc2_c* mismatch in C++.\n");
+        std::fprintf(stderr, "[FAIL] QC2_CEXP / QC2_CABS / qc2_cconj mismatch in C++.\n");
         ok = 0;
     }
 

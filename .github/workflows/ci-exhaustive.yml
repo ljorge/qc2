@@ -54,7 +54,7 @@ jobs:
             include_sanitize: '0'
             install_opencl: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -92,7 +92,7 @@ jobs:
       matrix:
         build_type: [Debug, Release]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -136,7 +136,7 @@ jobs:
             trig_vals: '1'
             packages: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm mingw-w64-clang-x86_64-llvm-openmp make
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
@@ -191,7 +191,7 @@ jobs:
             lto_vals: '0'
             prepare: pkg install -y gmake gcc
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: vmactions/freebsd-vm@v1
         with:
           prepare: ${{ matrix.prepare }}
@@ -237,7 +237,7 @@ jobs:
             trig_vals: '0 1'
             prepare: pkg_add gmake clang
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: vmactions/netbsd-vm@v1
         with:
           prepare: ${{ matrix.prepare }}
@@ -268,7 +268,7 @@ jobs:
       matrix:
         precision: [FLOAT, DOUBLE, LONG_DOUBLE]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: vmactions/openbsd-vm@v1
         with:
           prepare: pkg_add gmake gcc g++
